@@ -16,7 +16,7 @@ function mapDbStatus(
   return "scheduled";
 }
 
-function formatDateTimeInZone(value: string, timeZone = "Asia/Ho_Chi_Minh") {
+export function formatDateTimeInZone(value: string, timeZone = "Asia/Ho_Chi_Minh") {
   const date = new Date(value);
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone,

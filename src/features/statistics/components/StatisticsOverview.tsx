@@ -12,6 +12,12 @@ import type { Match } from "@/features/matches/types";
 import type { TeamMember } from "@/features/members/types";
 import { uiColors } from "@/lib/constants/colors";
 import type { AppResponse } from "@/lib/response";
+import {
+  formatPaymentTime,
+  latestPayment,
+  paymentInputValue,
+  paymentTimestamp,
+} from "@/features/statistics/utils/paymentTime";
 import { formatDateShort, formatVnd } from "@/lib/utils/format";
 
 export function StatisticsOverview({
@@ -33,6 +39,7 @@ export function StatisticsOverview({
   const [paymentSubmittingKey, setPaymentSubmittingKey] = useState<string | null>(null);
   const [paymentConfirmation, setPaymentConfirmation] = useState<{
     memberName: string;
+    paidAt: string;
     items: MemberDebtMatch[];
     submittingKey: string;
   } | null>(null);
@@ -61,7 +68,11 @@ export function StatisticsOverview({
     [matchById, matchSplits, members, selectedDebtMonth],
   );
 
-  async function markDebtItemsPaid(items: MemberDebtMatch[], submittingKey: string) {
+  async function markDebtItemsPaid(
+    items: MemberDebtMatch[],
+    submittingKey: string,
+    paidAt = new Date().toISOString(),
+  ) {
     const payableItems = items.filter(isPayableDebtMatch);
 
     if (!payableItems.length || paymentSubmittingRef.current) {
@@ -83,7 +94,6 @@ export function StatisticsOverview({
 
     paymentSubmittingRef.current = true;
     setPaymentSubmittingKey(submittingKey);
-    const paidAt = new Date().toISOString();
     let updatedCount = 0;
 
     try {
@@ -129,7 +139,9 @@ export function StatisticsOverview({
       return;
     }
 
-    await markDebtItemsPaid(paymentConfirmation.items, paymentConfirmation.submittingKey);
+    const paidAt = paymentTimestamp(paymentConfirmation.paidAt);
+    if (!paidAt) return;
+    await markDebtItemsPaid(paymentConfirmation.items, paymentConfirmation.submittingKey, paidAt);
     setPaymentConfirmation(null);
   }
 
@@ -161,6 +173,7 @@ export function StatisticsOverview({
         {monthlyDebtReport.rows.length ? (
           <div className="member-debt-list">
             {monthlyDebtReport.rows.map((row) => {
+              const settledAt = latestPayment(row.matches);
               const payableMatches = row.matches.filter(isPayableDebtMatch);
               const rowSubmittingKey = `member:${row.memberId}`;
               const isRowSubmitting = paymentSubmittingKey === rowSubmittingKey;
@@ -175,6 +188,11 @@ export function StatisticsOverview({
                         <small>
                           {row.matchCount} trận · đã đóng {formatVnd(row.paidAmount)}
                         </small>
+                        {settledAt && (
+                          <small className="debt-paid-time">
+                            Đóng đủ <time dateTime={settledAt}>{formatPaymentTime(settledAt)}</time>
+                          </small>
+                        )}
                       </span>
                     </span>
                     <span className="member-debt-money">
@@ -200,6 +218,7 @@ export function StatisticsOverview({
                             event.stopPropagation();
                             setPaymentConfirmation({
                               memberName: row.name,
+                              paidAt: paymentInputValue(),
                               items: payableMatches,
                               submittingKey: rowSubmittingKey,
                             });
@@ -231,6 +250,12 @@ export function StatisticsOverview({
                           >
                             <strong>vs {item.opponentName}</strong>
                             <small>{formatDateShort(item.date)}</small>
+                            {item.amountDue > 0 && !item.missingAmount && item.paidAt && (
+                              <small className="debt-paid-time">
+                                Đóng đủ{" "}
+                                <time dateTime={item.paidAt}>{formatPaymentTime(item.paidAt)}</time>
+                              </small>
+                            )}
                           </Link>
                           <span>
                             <small>Đã đóng</small>
@@ -301,6 +326,19 @@ export function StatisticsOverview({
                   </li>
                 ))}
               </ul>
+              <label className="debt-datetime">
+                Thời điểm đóng đủ (giờ Việt Nam)
+                <input
+                  type="datetime-local"
+                  className="field"
+                  value={paymentConfirmation.paidAt}
+                  disabled={Boolean(paymentSubmittingKey)}
+                  required
+                  onChange={(event) =>
+                    setPaymentConfirmation({ ...paymentConfirmation, paidAt: event.target.value })
+                  }
+                />
+              </label>
               {paymentSubmittingKey === paymentConfirmation.submittingKey ? (
                 <LogoLoading
                   label={`Đang cập nhật ${paymentConfirmation.items.length} trận...`}
@@ -317,7 +355,9 @@ export function StatisticsOverview({
                 <Button
                   type="primary"
                   className="member-debt-confirm-button"
-                  disabled={Boolean(paymentSubmittingKey)}
+                  disabled={
+                    Boolean(paymentSubmittingKey) || !paymentTimestamp(paymentConfirmation.paidAt)
+                  }
                   onClick={() => void confirmMemberDebtPaid()}
                 >
                   Xác nhận
@@ -537,6 +577,7 @@ type DebtMonthOption = {
 
 type MemberDebtMatch = {
   itemId: string;
+  paidAt: string | null;
   teamId: string;
   matchId: string;
   opponentName: string;
@@ -626,6 +667,7 @@ function buildMonthlyDebtReport(
       row.missingAmount += missingAmount;
       row.matches.push({
         itemId: item.id,
+        paidAt: item.fullyPaidAt ?? item.paidAt,
         teamId: match.teamId,
         matchId: split.matchId,
         opponentName: match.opponentName,

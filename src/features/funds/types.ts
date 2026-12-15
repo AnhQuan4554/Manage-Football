@@ -31,6 +31,7 @@ export type MatchSplit = {
     chargeable: boolean;
     note: string | null;
     paidAt: string | null;
+    fullyPaidAt: string | null;
     paidBy: string | null;
     paymentNote: string | null;
   }[];

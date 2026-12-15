@@ -89,6 +89,7 @@ type DbCollectionItem = {
   chargeable: boolean;
   note: string | null;
   paid_at: string | null;
+  fully_paid_at: string | null;
   paid_by: string | null;
   payment_note: string | null;
   created_at: string;
@@ -104,6 +105,7 @@ type DbTeamMember = {
   jersey_number: number | null;
   nickname: string | null;
   status: "pending" | "active" | "inactive" | "removed";
+  is_regular: boolean;
   joined_at: string;
   created_at: string;
   updated_at: string;
@@ -209,6 +211,7 @@ export type MatchDetailResponse = {
       chargeable: boolean;
       note: string | null;
       paidAt: string | null;
+      fullyPaidAt: string | null;
       paidBy: string | null;
       paymentNote: string | null;
     }[];
@@ -221,7 +224,7 @@ const matchSelect =
 const collectionSelect =
   "id, team_id, match_id, type, title, total_amount, status, rounding_step, note, due_date, closed_at, created_by, created_at, updated_at";
 const collectionItemSelect =
-  "id, collection_id, membership_id, guest_id, participant_name, amount_due, amount_paid, status, chargeable, note, paid_at, paid_by, payment_note, created_at, updated_at";
+  "id, collection_id, membership_id, guest_id, participant_name, amount_due, amount_paid, status, chargeable, note, paid_at, fully_paid_at, paid_by, payment_note, created_at, updated_at";
 
 function asNumber(value: number | string | null | undefined) {
   return Number(value ?? 0);
@@ -293,6 +296,7 @@ function normalizeCollectionItem(row: DbCollectionItem) {
     chargeable: row.chargeable,
     note: row.note,
     paidAt: row.paid_at,
+    fullyPaidAt: row.fully_paid_at,
     paidBy: row.paid_by,
     paymentNote: row.payment_note,
   };
@@ -401,7 +405,7 @@ async function loadTeamMembers(supabase: Awaited<ReturnType<typeof createClient>
   const { data, error } = await supabase
     .from("team_members")
     .select(
-      "id, team_id, user_id, full_name, role, jersey_number, nickname, status, joined_at, created_at, updated_at",
+      "id, team_id, user_id, full_name, role, jersey_number, nickname, status, is_regular, joined_at, created_at, updated_at",
     )
     .eq("team_id", teamId)
     .eq("status", "active")
@@ -458,11 +462,14 @@ function getMemberParticipantName(
   return member.profile?.fullName ?? member.full_name ?? member.nickname ?? "Th\u00e0nh vi\u00ean";
 }
 
+type ParticipantMember = DbTeamMember & { profile?: ReturnType<typeof normalizeProfile> };
+
 async function syncMatchParticipants(
   supabase: Awaited<ReturnType<typeof createClient>>,
   teamId: string,
   matchId: string,
   memberIds: string[],
+  availableMembers?: ParticipantMember[],
 ) {
   const selectedMemberIds = normalizeMemberIds(memberIds);
 
@@ -470,7 +477,9 @@ async function syncMatchParticipants(
     return { data: [] as string[] };
   }
 
-  const membersResult = await loadTeamMembers(supabase, teamId);
+  const membersResult = availableMembers
+    ? { data: availableMembers }
+    : await loadTeamMembers(supabase, teamId);
   if ("error" in membersResult && membersResult.error) {
     return { error: membersResult.error };
   }
@@ -574,7 +583,33 @@ export async function createTeamMatch(
   )
     return fail("opponentContribution must be a non-negative number");
 
+  if (
+    input.participantMemberIds !== undefined &&
+    (!Array.isArray(input.participantMemberIds) ||
+      input.participantMemberIds.some((id) => typeof id !== "string" || !id.trim()))
+  ) {
+    return fail("participantMemberIds must be an array of member IDs");
+  }
+
   const supabase = await createClient();
+  // Validate the roster before creating the opponent or match. An explicit [] is intentional.
+  const membersResult = await loadTeamMembers(supabase, teamId);
+  if (membersResult.error) {
+    return fail(membersResult.error.message, "Không thể tải thành viên tham gia");
+  }
+  const members = membersResult.data ?? [];
+  const participantMemberIds =
+    input.participantMemberIds === undefined
+      ? members.filter((member) => member.is_regular === true).map((member) => member.id)
+      : normalizeMemberIds(input.participantMemberIds);
+  const activeIds = new Set(members.map((member) => member.id));
+  if (participantMemberIds.some((id) => !activeIds.has(id))) {
+    return fail(
+      "INVALID_PARTICIPANTS",
+      "Một số thành viên không thuộc đội hoặc không còn hoạt động",
+    );
+  }
+
   const opponentResult = await upsertOpponent(
     supabase,
     teamId,
@@ -611,28 +646,12 @@ export async function createTeamMatch(
     return fail(error.message, "Không thể tạo trận");
   }
 
-  let participantMemberIds: string[];
-  if (input.participantMemberIds !== undefined) {
-    if (!Array.isArray(input.participantMemberIds)) {
-      return fail("participantMemberIds must be an array");
-    }
-    participantMemberIds = normalizeMemberIds(input.participantMemberIds);
-  } else {
-    const membersResult = await loadTeamMembers(supabase, teamId);
-    if ("error" in membersResult && membersResult.error) {
-      return fail(
-        membersResult.error.message,
-        "Không thể tạo danh sách thành viên tham gia mặc định",
-      );
-    }
-    participantMemberIds = (membersResult.data ?? []).map((member) => member.id);
-  }
-
   const participantResult = await syncMatchParticipants(
     supabase,
     teamId,
     (data as DbMatch).id,
     participantMemberIds,
+    members,
   );
 
   if ("error" in participantResult && participantResult.error) {
@@ -1219,10 +1238,7 @@ export async function updateCollectionItemsPayment(
     (item) => item.status !== "unpaid" && item.status !== "partial",
   );
   if (invalidItems.length) {
-    return fail(
-      "ITEM_STATUS_INVALID",
-      "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu",
-    );
+    return fail("ITEM_STATUS_INVALID", "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu");
   }
 
   const { data: userData } = await supabase.auth.getUser();
@@ -1236,6 +1252,7 @@ export async function updateCollectionItemsPayment(
         amount_paid: asNumber(item.amount_due),
         status: "paid" as const,
         paid_at: item.paid_at ?? input.paidAt,
+        fully_paid_at: input.paidAt,
         paid_by: item.paid_by ?? currentUserId,
         payment_note: input.paymentNote?.trim() || item.payment_note,
       })
@@ -1305,10 +1322,7 @@ export async function updateCollectionItemPayment(
     currentItem.status !== "unpaid" &&
     currentItem.status !== "partial"
   ) {
-    return fail(
-      "ITEM_STATUS_INVALID",
-      "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu",
-    );
+    return fail("ITEM_STATUS_INVALID", "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu");
   }
 
   const { data: userData } = await supabase.auth.getUser();
@@ -1320,6 +1334,7 @@ export async function updateCollectionItemPayment(
           amount_paid: asNumber(currentItem.amount_due),
           status: "paid" as const,
           paid_at: currentItem.paid_at ?? input.paidAt,
+          fully_paid_at: input.paidAt,
           paid_by: currentItem.paid_by ?? currentUserId,
           payment_note: input.paymentNote?.trim() || currentItem.payment_note,
         }
@@ -1327,6 +1342,7 @@ export async function updateCollectionItemPayment(
           amount_paid: 0,
           status: "unpaid" as const,
           paid_at: null,
+          fully_paid_at: null,
           paid_by: null,
           payment_note: input.paymentNote?.trim() || null,
         };

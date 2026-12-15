@@ -26,3 +26,8 @@ export const moreLinks = [
   { href: "/media", label: "Media", icon: PictureOutlined },
   { href: "/settings", label: "Cài đặt", icon: SettingOutlined },
 ];
+
+export const statisticsLinks = [
+  { href: "/statistics", label: "Tài chính", icon: WalletOutlined },
+  { href: "/statistics/matches", label: "Trận đấu", icon: TrophyOutlined },
+];

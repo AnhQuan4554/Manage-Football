@@ -147,19 +147,18 @@ export default async function MatchDetailPage({
               </span>
               <strong>Pinkstorm FC</strong>
             </div>
-            <span className="match-detail-versus">VS</span>
+            <div className="match-detail-score">
+              <strong>
+                {detail.match.homeScore ?? 0} <i>–</i> {detail.match.awayScore ?? 0}
+              </strong>
+              <span>Tỉ số</span>
+            </div>
             <div className="match-detail-team">
               <span className="match-detail-team-badge match-detail-team-badge-muted">
                 {getInitials(detail.match.opponentName)}
               </span>
               <strong>{detail.match.opponentName}</strong>
             </div>
-          </div>
-          <div className="match-detail-score">
-            <strong>
-              {detail.match.homeScore ?? 0} : {detail.match.awayScore ?? 0}
-            </strong>
-            <span>Tỉ số</span>
           </div>
         </div>
       </section>

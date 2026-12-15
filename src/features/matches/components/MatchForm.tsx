@@ -186,6 +186,10 @@ export function MatchForm({
         note: values.note,
       };
 
+      if (method === "POST") {
+        requestBody.participantMemberIds = participantMemberIds;
+      }
+
       if (showCostFields) {
         requestBody.pitchCost = parseMoneyInput(values.pitchCost);
         if (method === "PATCH" && recalculateSplitOnSuccess) {
@@ -369,15 +373,23 @@ export function MatchForm({
         </section>
       ) : null}
 
-      {requiresParticipants ? (
+      {mode === "create" || requiresParticipants ? (
         <section className="surface-card match-form-section">
           <div className="match-form-section-head">
             <div>
               <p className="text-kicker">Thành viên tham gia</p>
-              <label>Chọn người đã đá trận này</label>
+              <strong>
+                {isEdit ? "Chọn người đã đá trận này" : "Chọn người dự kiến tham gia"}
+              </strong>
             </div>
             <Tag className="match-form-count">{participantMemberIds.length} người</Tag>
           </div>
+          {!isEdit && (
+            <p className="match-selection-note muted">
+              Chỉ thành viên đang hoạt động và thường xuyên đá được chọn sẵn. Bạn có thể thay đổi
+              danh sách riêng cho trận này.
+            </p>
+          )}
           <div className="match-participant-actions">
             <Button
               size="small"
@@ -391,23 +403,24 @@ export function MatchForm({
           </div>
           <div className="match-participant-grid">
             {memberOptions.map((member) => (
-              <label key={member.id} className="match-participant-option">
-                <Checkbox
-                  checked={participantMemberIds.includes(member.id)}
-                  onChange={(event) => toggleParticipant(member.id, event.target.checked)}
-                />
+              <Checkbox
+                key={member.id}
+                className="match-participant-option"
+                checked={participantMemberIds.includes(member.id)}
+                onChange={(event) => toggleParticipant(member.id, event.target.checked)}
+              >
                 <span>
                   <strong>{displayMemberName(member)}</strong>
                   <small>
                     #{member.shirtNumber || "--"} · {member.fullName}
                   </small>
                 </span>
-              </label>
+              </Checkbox>
             ))}
           </div>
           {!memberOptions.length ? (
             <p className="muted" style={{ margin: 0 }}>
-              Chưa có thành viên active để chọn chia tiền.
+              Chưa có thành viên đang hoạt động để chọn.
             </p>
           ) : null}
         </section>

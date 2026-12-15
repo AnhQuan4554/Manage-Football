@@ -13,6 +13,7 @@ type DbTeamMember = {
   nickname: string | null;
   phone: string | null;
   status: "pending" | "active" | "inactive" | "removed";
+  is_regular: boolean;
   joined_at: string;
 };
 
@@ -23,11 +24,13 @@ export type CreateMemberInput = {
   shirtNumber: number;
   role?: TeamRole;
   status?: MemberStatus;
+  isRegular?: boolean;
 };
 
 export type UpdateMemberInput = Partial<CreateMemberInput>;
 
-const memberSelect = "id, team_id, user_id, role, jersey_number, full_name, nickname, phone, status, joined_at";
+const memberSelect =
+  "id, team_id, user_id, role, jersey_number, full_name, nickname, phone, status, is_regular, joined_at";
 
 function normalizeRole(role: DbTeamMember["role"]): TeamRole {
   return role === "deputy" ? "member" : role;
@@ -49,6 +52,7 @@ function normalizeMember(row: DbTeamMember): TeamMember {
     shirtNumber: row.jersey_number ?? 0,
     role: normalizeRole(row.role),
     status: normalizeStatus(row.status),
+    isRegular: row.is_regular,
     joinedAt: row.joined_at,
   };
 }
@@ -57,6 +61,9 @@ function validateCreateMemberInput(input: CreateMemberInput) {
   if (!input.fullName?.trim()) return "fullName is required";
   if (!Number.isInteger(input.shirtNumber) || input.shirtNumber < 0 || input.shirtNumber > 99) {
     return "shirtNumber must be between 0 and 99";
+  }
+  if (input.isRegular !== undefined && typeof input.isRegular !== "boolean") {
+    return "isRegular must be a boolean";
   }
   if (input.role && !["owner", "captain", "treasurer", "member"].includes(input.role)) {
     return "role is invalid";
@@ -75,6 +82,9 @@ function validateUpdateMemberInput(input: UpdateMemberInput) {
   ) {
     return "shirtNumber must be between 0 and 99";
   }
+  if (input.isRegular !== undefined && typeof input.isRegular !== "boolean") {
+    return "isRegular must be a boolean";
+  }
   if (input.role && !["owner", "captain", "treasurer", "member"].includes(input.role)) {
     return "role is invalid";
   }
@@ -91,6 +101,7 @@ function buildMemberUpdatePayload(input: UpdateMemberInput) {
     ...(input.phone !== undefined ? { phone: input.phone.trim() || null } : {}),
     ...(input.shirtNumber !== undefined ? { jersey_number: input.shirtNumber } : {}),
     ...(input.role !== undefined ? { role: input.role } : {}),
+    ...(input.isRegular !== undefined ? { is_regular: input.isRegular } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     updated_at: new Date().toISOString(),
   };
@@ -184,6 +195,7 @@ export async function createTeamMember(
           jersey_number: input.shirtNumber,
           role: input.role ?? "member",
           status: input.status ?? "active",
+          ...(input.isRegular !== undefined ? { is_regular: input.isRegular } : {}),
         })
         .select(memberSelect)
         .single(),

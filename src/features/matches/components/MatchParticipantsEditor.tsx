@@ -37,12 +37,10 @@ function getInitials(name: string) {
     .toUpperCase();
 }
 
-function getInitialSelectedIds(members: TeamMember[], participants: Props["participants"]) {
-  const selectedIds = participants
+function getInitialSelectedIds(participants: Props["participants"]) {
+  return participants
     .filter((participant) => participant.response === "going" && Boolean(participant.membershipId))
     .map((participant) => participant.membershipId as string);
-
-  return selectedIds.length ? selectedIds : members.map((member) => member.id);
 }
 
 export function MatchParticipantsEditor({
@@ -57,7 +55,7 @@ export function MatchParticipantsEditor({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    getInitialSelectedIds(members, participants),
+    getInitialSelectedIds(participants),
   );
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -66,7 +64,7 @@ export function MatchParticipantsEditor({
 
   function openEditor() {
     setError(null);
-    setSelectedIds(getInitialSelectedIds(members, participants));
+    setSelectedIds(getInitialSelectedIds(participants));
     setOpen(true);
   }
 

@@ -10,6 +10,7 @@ export type TeamMember = {
   shirtNumber: number;
   role: TeamRole;
   status: MemberStatus;
+  isRegular: boolean;
   avatarUrl?: string;
   joinedAt: string;
 };

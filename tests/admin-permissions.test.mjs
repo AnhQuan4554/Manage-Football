@@ -274,3 +274,36 @@ for (const account of [
     }
   });
 }
+
+test("match statistics show actual drawn scores with no payment controls, even for admins", () => {
+  const { MatchStatistics } = uiLoad("src/features/statistics/components/MatchStatistics.tsx");
+  const html = render(true, MatchStatistics, {
+    today: "2026-12-15",
+    matches: [0, 3].map((score) => ({
+      ...match,
+      id: String(score),
+      date: "2026-12-15",
+      participantCount: 8,
+      homeScore: score,
+      awayScore: score,
+    })),
+  });
+  assert.match(html, /3–3/);
+  assert.match(html, /0–0/);
+  assert.match(html, /Hòa/);
+  assert.doesNotMatch(html, /₫|thu đủ|chia tiền|\/edit|<button/);
+});
+
+test("financial report prefers completion time and falls back to first payment for old rows", () => {
+  const paid = { ...item, amountPaid: 1000, status: "paid", paidAt: "2026-10-01T03:00:00Z" };
+  for (const [fullyPaidAt, expected] of [
+    [null, "01/10/2026 · 10:00"],
+    ["2026-11-01T03:00:00Z", "01/11/2026 · 10:00"],
+  ]) {
+    const report = render(false, StatisticsOverview, {
+      members: [member], matches: [match], matchSplits: [{...split, items:[{...paid, fullyPaidAt}]}],
+    });
+    assert.ok(report.includes(expected));
+    assert.doesNotMatch(report, /<button/);
+  }
+});

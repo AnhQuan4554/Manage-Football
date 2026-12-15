@@ -6,18 +6,33 @@ Next.js App Router, TypeScript, Ant Design, Supabase, PWA, mobile-first.
 ## Chạy local
 
 ```bash
-npm install
-npm run dev
+pnpm install --frozen-lockfile
+cp .env.example .env.local
 ```
 
-Tạo `.env.local` từ `.env.example`:
+Điền hai biến bắt buộc trong `.env.local` từ Supabase Dashboard → Project Settings → API Keys / Connect:
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-or-publishable-key>
+SUPABASE_FETCH_TIMEOUT_MS=10000
+NEXT_PUBLIC_APP_URL=http://localhost:3001
+PWA_PUSH_ENABLED=false
+```
+
+Code hiện đọc tên `NEXT_PUBLIC_SUPABASE_ANON_KEY`; giá trị có thể là anon key hiện có hoặc publishable key. Không dùng service-role/secret key cho biến này.
+
+Các màn thông thường không cần `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SECRET_KEY`, VAPID hoặc Cron secret. Giữ các khóa đó trống và `PWA_PUSH_ENABLED=false` khi chạy local. Cấu hình Push riêng theo [hướng dẫn thông báo](docs/pwa-notifications.md).
+
+Chạy ứng dụng:
 
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-NEXT_PUBLIC_APP_URL=http://localhost:3000
+pnpm dev
 ```
+
+Mở http://localhost:3001. Nếu vừa thay đổi env khi dev server đang chạy, dừng rồi chạy lại `pnpm dev` để nạp cấu hình mới.
+
+`.env.local` đã được Git bỏ qua; chỉ commit `.env.example` với giá trị mẫu, không commit khóa thật. Các lệnh trên không tự chạy migration hoặc seed database.
 
 ## Cấu trúc chính
 

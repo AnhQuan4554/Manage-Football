@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, App, Button } from "antd";
+import { Alert, App, Button, Checkbox } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
 import type { AppResponse } from "@/lib/response";
 import type { TeamMember } from "@/features/members/types";
@@ -30,6 +30,7 @@ export function EditMemberForm({ member }: EditMemberFormProps) {
       nickname: String(formData.get("nickname") ?? ""),
       phone: String(formData.get("phone") ?? ""),
       shirtNumber,
+      isRegular: formData.has("isRegular"),
     };
 
     setSubmitting(true);
@@ -103,6 +104,13 @@ export function EditMemberForm({ member }: EditMemberFormProps) {
         defaultValue={member.phone}
         placeholder="09xx xxx xxx"
       />
+
+      <div className="member-regular">
+        <Checkbox name="isRegular" defaultChecked={member.isRegular} disabled={submitting}>
+          Thường xuyên tham gia đá bóng
+        </Checkbox>
+        <small className="muted">Tự chọn khi tạo trận mới nếu thành viên đang hoạt động.</small>
+      </div>
 
       <Button type="primary" htmlType="submit" disabled={submitting} block>
         Lưu thay đổi

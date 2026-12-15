@@ -1,3 +1,4 @@
+import { StatisticsTabs } from "@/features/statistics/components/StatisticsTabs";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatisticsOverview } from "@/features/statistics/components/StatisticsOverview";
 import { getFundOverview } from "@/features/funds/services/fundService";
@@ -22,6 +23,7 @@ export default async function StatisticsPage() {
         title="Thống kê"
         subtitle="Theo dõi tiền sân, công nợ thành viên và các trận cần xử lý."
       />
+      <StatisticsTabs current="finance" />
       <StatisticsOverview
         split={split}
         match={match}
