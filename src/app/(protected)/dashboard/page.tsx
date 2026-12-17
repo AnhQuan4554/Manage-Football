@@ -12,22 +12,22 @@ import { FeaturedMatchHero } from "@/features/matches/components/FeaturedMatchHe
 import { MatchSummaryCard } from "@/features/matches/components/MatchSummaryCard";
 import { getMatches } from "@/features/matches/services/matchService";
 import { getActiveMembers } from "@/features/members/services/memberService";
-import { getFundOverview } from "@/features/funds/services/fundService";
+import { getMatchPaymentsOverview } from "@/features/matches/services/matchPaymentService";
 import { uiColors } from "@/lib/constants/colors";
-import { formatVnd, getVietnamDateKey } from "@/lib/utils/format";
+import { getVietnamDateKey } from "@/lib/utils/format";
 import { selectNextMatch } from "@/features/matches/utils/schedule";
 
 export default async function DashboardPage() {
-  const [matchesResponse, membersResponse, fundsResponse] = await Promise.all([
+  const [matchesResponse, membersResponse, paymentsResponse] = await Promise.all([
     getMatches(),
     getActiveMembers(),
-    getFundOverview(),
+    getMatchPaymentsOverview(),
   ]);
   const matches = matchesResponse.data ?? [];
   const nextMatch = selectNextMatch(matches);
   const featuredMatch = nextMatch;
   const members = membersResponse.data ?? [];
-  const funds = fundsResponse.data!;
+  const payments = paymentsResponse.data!;
   const currentMonthKey = getVietnamDateKey().slice(0, 7);
   const currentMonthMatches = matches.filter(
     (match) => match.status !== "cancelled" && match.date.startsWith(currentMonthKey),
@@ -39,7 +39,6 @@ export default async function DashboardPage() {
       {featuredMatch ? <FeaturedMatchHero match={featuredMatch} /> : null}
 
       <section className="mini-stat-grid">
-        <MiniStat icon={<WalletOutlined />} label="Quỹ đội" value={formatVnd(funds.balance)} />
         <MiniStat icon={<TeamOutlined />} label="Thành viên" value={String(members.length)} />
         <MiniStat
           icon={<CalendarOutlined />}
@@ -49,7 +48,7 @@ export default async function DashboardPage() {
         <MiniStat
           icon={<WalletOutlined />}
           label="Trận chưa đủ"
-          value={String(funds.incompleteMatchCount ?? 0)}
+          value={String(payments.incompleteMatchCount ?? 0)}
         />
       </section>
 

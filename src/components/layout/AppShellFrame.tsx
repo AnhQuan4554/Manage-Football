@@ -30,7 +30,7 @@ export function AppShellFrame({
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const primaryTabs = bottomTabs.slice(0, 4);
-  const extraLinks = [bottomTabs[4], ...moreLinks].filter(Boolean);
+  const extraLinks = [...bottomTabs.slice(4), ...moreLinks];
   const desktopLinks: NavItem[] = [...primaryTabs, ...extraLinks];
 
   return (

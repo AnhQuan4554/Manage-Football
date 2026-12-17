@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Alert, App, Button, Collapse, Modal, Progress, Tag } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
-import type { MatchSplit, MatchSplitSummary } from "@/features/funds/types";
+import type { MatchSplit, MatchSplitSummary } from "@/features/matches/paymentTypes";
 import type { Match } from "@/features/matches/types";
 import type { TeamMember } from "@/features/members/types";
 import { uiColors } from "@/lib/constants/colors";
@@ -245,7 +245,7 @@ export function StatisticsOverview({
                       return (
                         <div key={item.itemId} className="member-debt-detail">
                           <Link
-                            href={"/funds/" + item.matchId}
+                            href={`/matches/${item.matchId}/payments`}
                             className="member-debt-detail-match"
                           >
                             <strong>vs {item.opponentName}</strong>
@@ -417,7 +417,7 @@ export function StatisticsOverview({
               ))}
             </div>
           ) : null}
-          <Link href={`/funds/${match.id}`}>
+          <Link href={`/matches/${match.id}/payments`}>
             <AdminOnly>
               <Button type="primary" block className="statistics-primary-action">
                 Quản lý thu tiền trận này
@@ -441,7 +441,7 @@ export function StatisticsOverview({
             {unpaidMatchSummaries.map(({ split: item, match, summary }) => (
               <Link
                 key={item.matchId}
-                href={`/funds/${item.matchId}`}
+                href={`/matches/${item.matchId}/payments`}
                 className="surface statistics-unpaid-row"
               >
                 <span style={{ minWidth: 0 }}>
@@ -480,7 +480,7 @@ export function StatisticsOverview({
         <Collapse
           bordered={false}
           expandIconPosition="end"
-          className="fund-collapse"
+          className="match-payments-collapse"
           items={matchSplits.map((item) =>
             buildMatchSplitPanel(item, matchById.get(item.matchId), memberById),
           )}

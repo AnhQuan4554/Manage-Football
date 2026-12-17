@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button, Checkbox, Space, Tag } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
 import { MoneyInput } from "@/components/common/MoneyInput";
+import { GoalScorersDialog } from "@/features/matches/components/GoalScorersDialog";
 import { ZaloVoteDialog, type ZaloVoteMatchInfo } from "@/features/matches/components/ZaloVoteCard";
 import { normalizeMoneyInput, parseMoneyInput } from "@/lib/utils/format";
 import type { TeamMember } from "@/features/members/types";
@@ -102,6 +103,7 @@ export function MatchForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [createdMatch, setCreatedMatch] = useState<CreatedMatch | null>(null);
+  const [costSavedMatchId, setCostSavedMatchId] = useState<string | null>(null);
   const [participantMemberIds, setParticipantMemberIds] = useState<string[]>(
     initialParticipantMemberIds.filter(Boolean),
   );
@@ -230,6 +232,10 @@ export function MatchForm({
         return;
       }
 
+      if (recalculateSplitOnSuccess && showCostFields) {
+        setCostSavedMatchId(match.id);
+        return;
+      }
       router.push("/matches/" + match.id);
       router.refresh();
     } catch (err) {
@@ -242,7 +248,7 @@ export function MatchForm({
   async function handleDelete() {
     if (!matchId) return;
     const confirmed = window.confirm(
-      "Xóa vĩnh viễn trận này cùng danh sách tham gia, đội hình và chia tiền? Không thể hoàn tác.",
+      "Xóa vĩnh viễn trận này cùng danh sách tham gia, đội hình, ghi bàn và chia tiền? Không thể hoàn tác.",
     );
     if (!confirmed) return;
 
@@ -265,6 +271,20 @@ export function MatchForm({
     } finally {
       setPending(false);
     }
+  }
+
+  if (costSavedMatchId) {
+    return (
+      <GoalScorersDialog
+        teamId={teamId}
+        matchId={costSavedMatchId}
+        afterPayment
+        onFinish={() => {
+          router.push("/matches/" + costSavedMatchId);
+          router.refresh();
+        }}
+      />
+    );
   }
 
   return (

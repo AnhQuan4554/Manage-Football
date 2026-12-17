@@ -19,6 +19,8 @@ import { PageHeader } from "@/components/common/PageHeader";
 import { MarkMatchCompletedButton } from "@/features/matches/components/MarkMatchCompletedButton";
 import { MatchNoteTooltip } from "@/features/matches/components/MatchNoteTooltip";
 import { MatchPaymentTabs } from "@/features/matches/components/MatchPaymentTabs";
+import { MatchGoalScorersSection } from "@/features/matches/components/MatchGoalScorersSection";
+import { getMatchGoalScorers } from "@/features/matches/services/goalScorerService";
 import { MatchParticipantsEditor } from "@/features/matches/components/MatchParticipantsEditor";
 import { OpponentContactMenu } from "@/features/matches/components/OpponentContactMenu";
 import { ZaloVoteCopyButton } from "@/features/matches/components/ZaloVoteCard";
@@ -85,9 +87,13 @@ export default async function MatchDetailPage({
   if (!detail) return <PageHeader title="Không tìm thấy trận" />;
 
   const scheduledAt = splitDateTime(detail.match.matchDateTime);
-  const members = ((await listTeamMembers(detail.match.teamId)).data ?? []).filter(
-    (member) => member.status === "active",
-  );
+  const [membersResponse, scorersResponse] = await Promise.all([
+    listTeamMembers(detail.match.teamId),
+    detail.match.status === "completed"
+      ? getMatchGoalScorers(detail.match.teamId, matchId)
+      : Promise.resolve(null),
+  ]);
+  const members = (membersResponse.data ?? []).filter((member) => member.status === "active");
   const participants = detail.participants;
   const isCompleted = detail.match.status === "completed";
   const goingParticipants = participants.filter((participant) => participant.response === "going");
@@ -273,6 +279,14 @@ export default async function MatchDetailPage({
         {collection?.items.length ? <MatchPaymentTabs items={collection.items} /> : null}
       </section>
 
+      {scorersResponse ? (
+        <MatchGoalScorersSection
+          teamId={detail.match.teamId}
+          matchId={matchId}
+          result={scorersResponse}
+        />
+      ) : null}
+
       <details className="surface match-detail-participants">
         <summary className="match-detail-participants-summary">
           <div>
@@ -321,7 +335,7 @@ export default async function MatchDetailPage({
             </Button>
           </Link>
           {detail.match.status === "completed" && collection ? (
-            <Link href={`/funds/${detail.match.id}`}>
+            <Link href={`/matches/${detail.match.id}/payments`}>
               <Button icon={<WalletOutlined />}>Thu tiền</Button>
             </Link>
           ) : null}

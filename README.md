@@ -48,11 +48,11 @@ Mở http://localhost:3001. Nếu vừa thay đổi env khi dev server đang ch�
 
 - Login/register/pending approval prototype.
 - Mobile bottom navigation và desktop sidebar.
-- Dashboard trả lời nhanh: trận tiếp theo, ai đã xác nhận, việc cần xử lý, quỹ.
+- Dashboard trả lời nhanh: trận tiếp theo, ai đã xác nhận và các trận chưa đóng đủ tiền sân.
 - Match list/detail/create/edit và UX bình chọn Zalo trung thực.
 - Lineup Builder sân 7 với sơ đồ 2-3-1, 3-2-1, 2-2-2.
 - Members list/detail/add/edit, role-aware theo đội trưởng/thủ quỹ/thành viên.
-- Funds overview, split cost theo trận và thu chi nhẹ.
+- Chia tiền và thu tiền sân theo trận; thống kê công nợ tại mục Thống kê → Tài chính.
 - Media gallery và team public/profile page.
 
 ## Deploy

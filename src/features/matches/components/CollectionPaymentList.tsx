@@ -9,7 +9,7 @@ import { useState } from "react";
 import { LogoLoading } from "@/components/common/LogoLoading";
 import { formatVnd } from "@/lib/utils/format";
 import type { AppResponse } from "@/lib/response";
-import type { MatchSplit } from "@/features/funds/types";
+import type { MatchSplit } from "@/features/matches/paymentTypes";
 import type { TeamMember } from "@/features/members/types";
 
 type PaymentItem = MatchSplit["items"][number];

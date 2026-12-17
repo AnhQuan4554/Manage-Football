@@ -1,17 +1,17 @@
 import { StatisticsTabs } from "@/features/statistics/components/StatisticsTabs";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatisticsOverview } from "@/features/statistics/components/StatisticsOverview";
-import { getFundOverview } from "@/features/funds/services/fundService";
+import { getMatchPaymentsOverview } from "@/features/matches/services/matchPaymentService";
 import { getMatches } from "@/features/matches/services/matchService";
 import { getMembers } from "@/features/members/services/memberService";
 
 export default async function StatisticsPage() {
-  const [funds, matches, members] = await Promise.all([
-    getFundOverview(),
+  const [payments, matches, members] = await Promise.all([
+    getMatchPaymentsOverview(),
     getMatches(),
     getMembers(),
   ]);
-  const data = funds.data!;
+  const data = payments.data!;
   const split =
     data.matchSplits.find((item) => item.paidMemberIds.length < item.includedMemberIds.length) ??
     data.matchSplits[0];

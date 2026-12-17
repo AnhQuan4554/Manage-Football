@@ -49,6 +49,7 @@ for (const file of routes("src/app/api/teams")) {
           reads = 0,
           checks = 0;
         const mocks = {
+          "@/lib/response": response,
           "@/features/auth/server": {
             requireAdmin: async () => {
               checks++;
@@ -176,7 +177,7 @@ function uiLoad(file) {
   return result;
 }
 const { PermissionsProvider } = uiLoad("src/features/auth/components/Permissions.tsx");
-const { CollectionPaymentList } = uiLoad("src/features/funds/components/CollectionPaymentList.tsx");
+const { CollectionPaymentList } = uiLoad("src/features/matches/components/CollectionPaymentList.tsx");
 const { StatisticsOverview } = uiLoad("src/features/statistics/components/StatisticsOverview.tsx");
 const { MatchSummaryCard } = uiLoad("src/features/matches/components/MatchSummaryCard.tsx");
 const member = { id: "member", fullName: "Test Member", nickname: "Test Member" };
