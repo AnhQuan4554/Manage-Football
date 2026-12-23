@@ -1,5 +1,3 @@
-import type { TeamMember } from "@/features/members/types";
-
 export type MatchSplit = {
   matchId: string;
   totalAmount: number;
@@ -23,7 +21,7 @@ export type MatchSplit = {
 };
 
 export type MatchSplitSummary = MatchSplit & {
-  perHead: number;
+  perHead: number | null;
   total: number;
   paid: number;
   totalCount: number;
@@ -33,6 +31,4 @@ export type MatchSplitSummary = MatchSplit & {
   unpaidAmount: number;
   unpaidMemberIds: string[];
   isComplete: boolean;
-  paidMembers?: TeamMember[];
-  unpaidMembers?: TeamMember[];
 };

@@ -88,6 +88,7 @@ function fixture(items = []) {
       }
       const query = {
         select: () => query,
+        limit: () => query,
         eq(key, value) {
           rows = rows.filter((row) => row[key] === value);
           return query;
@@ -121,6 +122,12 @@ function fixture(items = []) {
     },
   };
   const mocks = {
+    "@/features/members/services/memberPricingStorage": load(
+      "features/members/services/memberPricingStorage",
+    ),
+    "@/features/matches/utils/split": load("features/matches/utils/split"),
+    "@/features/matches/guestTypes": load("features/matches/guestTypes"),
+    "@/features/members/schemas/memberPricing": load("features/members/schemas/memberPricing"),
     "@/lib/response": response,
     "@/lib/supabase/server": { createClient: async () => db },
     "@/lib/supabase/timeout": { withSupabaseTimeout: async (query) => await query },

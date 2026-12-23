@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Modal } from "antd";
 import { CloseOutlined, EditOutlined, PlusOutlined, TeamOutlined } from "@ant-design/icons";
+import { MatchGuestFields } from "@/features/matches/components/MatchGuestFields";
+import { validateMatchGuests, type MatchGuestInput } from "@/features/matches/guestTypes";
 import { LogoLoading } from "@/components/common/LogoLoading";
 import type { TeamMember } from "@/features/members/types";
 import type { MatchDetailResponse } from "@/features/matches/services/matchApiService";
@@ -43,6 +45,12 @@ function getInitialSelectedIds(participants: Props["participants"]) {
     .map((participant) => participant.membershipId as string);
 }
 
+function getInitialGuests(participants: Props["participants"]): MatchGuestInput[] {
+  return participants
+    .filter((person) => person.response === "going" && person.guestId)
+    .map((person) => ({ id: person.guestId as string, name: person.participantName }));
+}
+
 export function MatchParticipantsEditor({
   teamId,
   matchId,
@@ -51,6 +59,7 @@ export function MatchParticipantsEditor({
   participants,
 }: Props) {
   const router = useRouter();
+  const [guests, setGuests] = useState<MatchGuestInput[]>(() => getInitialGuests(participants));
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +74,7 @@ export function MatchParticipantsEditor({
   function openEditor() {
     setError(null);
     setSelectedIds(getInitialSelectedIds(participants));
+    setGuests(getInitialGuests(participants));
     setOpen(true);
   }
 
@@ -77,7 +87,12 @@ export function MatchParticipantsEditor({
   }
 
   async function saveParticipants() {
-    if (!selectedIds.length) {
+    const guestError = validateMatchGuests(guests);
+    if (guestError) {
+      setError(guestError);
+      return;
+    }
+    if (!selectedIds.length && !guests.length) {
       setError("Cần chọn ít nhất một người tham gia trận này");
       return;
     }
@@ -91,6 +106,7 @@ export function MatchParticipantsEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           participantMemberIds: selectedIds,
+          guests,
           recalculateSplit: isCompleted,
         }),
       });
@@ -134,7 +150,7 @@ export function MatchParticipantsEditor({
             </span>
             <div>
               <span className="text-kicker">Người tham gia</span>
-              <h3>{selectedMembers.length} người đi đá</h3>
+              <h3>{selectedMembers.length + guests.length} người đi đá</h3>
               <p className="muted">
                 Bấm X để bỏ người không tham gia, hoặc thêm lại ở danh sách bên dưới.
               </p>
@@ -183,7 +199,13 @@ export function MatchParticipantsEditor({
             </div>
           ) : null}
 
-          {error ? <p className="match-participant-error">{error}</p> : null}
+          <MatchGuestFields guests={guests} onChange={setGuests} disabled={pending} />
+
+          {error ? (
+            <p role="alert" className="match-participant-error">
+              {error}
+            </p>
+          ) : null}
           {pending ? <LogoLoading label="Đang lưu người tham gia..." size="sm" /> : null}
 
           <div className="match-participant-modal-actions">
@@ -193,7 +215,7 @@ export function MatchParticipantsEditor({
             <Button
               type="primary"
               onClick={saveParticipants}
-              disabled={pending || !selectedIds.length}
+              disabled={pending || (!selectedIds.length && !guests.length)}
             >
               Lưu người tham gia
             </Button>

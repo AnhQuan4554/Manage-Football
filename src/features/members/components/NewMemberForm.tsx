@@ -3,6 +3,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, App, Button } from "antd";
+import { MemberPricingFields } from "@/features/members/components/MemberPricingFields";
+import { parseMoneyInput } from "@/lib/utils/format";
+import type { MemberType } from "@/features/members/types";
 import { LogoLoading } from "@/components/common/LogoLoading";
 import type { AppResponse } from "@/lib/response";
 import type { Team } from "@/features/team-profile/types";
@@ -57,6 +60,11 @@ export function NewMemberForm() {
       nickname: String(formData.get("nickname") ?? ""),
       phone: String(formData.get("phone") ?? ""),
       shirtNumber,
+      memberType: String(formData.get("memberType") ?? "normal") as MemberType,
+      fixedMatchFee:
+        formData.get("memberType") === "student"
+          ? parseMoneyInput(String(formData.get("fixedMatchFee") ?? ""))
+          : null,
       role: String(formData.get("role") ?? "member") as TeamRole,
       status: "active",
     };
@@ -131,6 +139,8 @@ export function NewMemberForm() {
 
       <label htmlFor="phone">Số điện thoại</label>
       <input id="phone" name="phone" className="field" inputMode="tel" placeholder="09xx xxx xxx" />
+
+      <MemberPricingFields disabled={submitting} />
 
       <Button type="primary" htmlType="submit" disabled={loadingTeams || submitting} block>
         Thêm vào đội

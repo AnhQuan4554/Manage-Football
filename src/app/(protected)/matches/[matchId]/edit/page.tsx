@@ -49,6 +49,11 @@ export default async function EditMatchPage({ params }: { params: Promise<{ matc
         submitLabel={match.status === "completed" ? "Lưu chi phí & chia tiền" : "Lưu thay đổi"}
         memberOptions={activeMembers}
         initialParticipantMemberIds={participantMemberIds}
+        initialGuests={
+          detail?.participants
+            .filter((person) => person.response === "going" && person.guestId)
+            .map((person) => ({ id: person.guestId as string, name: person.participantName })) ?? []
+        }
         initialValues={{
           opponentName: match.opponentName,
           opponentPhone: match.opponentPhone,

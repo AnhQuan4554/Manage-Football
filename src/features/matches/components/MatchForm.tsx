@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Checkbox, Space, Tag } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
+import { MatchGuestFields } from "@/features/matches/components/MatchGuestFields";
+import { validateMatchGuests, type MatchGuestInput } from "@/features/matches/guestTypes";
 import { MoneyInput } from "@/components/common/MoneyInput";
 import { GoalScorersDialog } from "@/features/matches/components/GoalScorersDialog";
 import { ZaloVoteDialog, type ZaloVoteMatchInfo } from "@/features/matches/components/ZaloVoteCard";
@@ -40,6 +42,7 @@ type Props = {
   recalculateSplitOnSuccess?: boolean;
   memberOptions?: TeamMember[];
   initialParticipantMemberIds?: string[];
+  initialGuests?: MatchGuestInput[];
 };
 
 type CreatedMatch = {
@@ -98,8 +101,10 @@ export function MatchForm({
   recalculateSplitOnSuccess = false,
   memberOptions = [],
   initialParticipantMemberIds = [],
+  initialGuests = [],
 }: Props) {
   const router = useRouter();
+  const [guests, setGuests] = useState<MatchGuestInput[]>(initialGuests);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [createdMatch, setCreatedMatch] = useState<CreatedMatch | null>(null);
@@ -131,11 +136,12 @@ export function MatchForm({
         values.time &&
         values.venueName.trim() &&
         (!showCostFields || values.pitchCost !== "") &&
-        (!requiresParticipants || participantMemberIds.length > 0) &&
+        (!requiresParticipants || participantMemberIds.length + guests.length > 0) &&
         !pending,
       ),
     [
       participantMemberIds.length,
+      guests.length,
       pending,
       requiresParticipants,
       showCostFields,
@@ -169,8 +175,14 @@ export function MatchForm({
   async function submitMatch(method: "POST" | "PATCH") {
     setError(null);
 
-    if (requiresParticipants && !participantMemberIds.length) {
-      setError("Chọn ít nhất một thành viên tham gia để chia tiền");
+    const guestError = validateMatchGuests(guests);
+    if (guestError) {
+      setError(guestError);
+      return;
+    }
+
+    if (requiresParticipants && !participantMemberIds.length && !guests.length) {
+      setError("Chọn ít nhất một người tham gia để chia tiền");
       return;
     }
 
@@ -190,12 +202,14 @@ export function MatchForm({
 
       if (method === "POST") {
         requestBody.participantMemberIds = participantMemberIds;
+        requestBody.guests = guests;
       }
 
       if (showCostFields) {
         requestBody.pitchCost = parseMoneyInput(values.pitchCost);
         if (method === "PATCH" && recalculateSplitOnSuccess) {
           requestBody.participantMemberIds = participantMemberIds;
+          requestBody.guests = guests;
           requestBody.recalculateSplit = true;
         }
       }
@@ -402,7 +416,9 @@ export function MatchForm({
                 {isEdit ? "Chọn người đã đá trận này" : "Chọn người dự kiến tham gia"}
               </strong>
             </div>
-            <Tag className="match-form-count">{participantMemberIds.length} người</Tag>
+            <Tag className="match-form-count">
+              {participantMemberIds.length + guests.length} người
+            </Tag>
           </div>
           {!isEdit && (
             <p className="match-selection-note muted">
@@ -433,6 +449,7 @@ export function MatchForm({
                   <strong>{displayMemberName(member)}</strong>
                   <small>
                     #{member.shirtNumber || "--"} · {member.fullName}
+                    {member.memberType === "student" ? " · Sinh viên" : ""}
                   </small>
                 </span>
               </Checkbox>
@@ -443,6 +460,7 @@ export function MatchForm({
               Chưa có thành viên đang hoạt động để chọn.
             </p>
           ) : null}
+          <MatchGuestFields guests={guests} onChange={setGuests} disabled={pending} />
         </section>
       ) : null}
 

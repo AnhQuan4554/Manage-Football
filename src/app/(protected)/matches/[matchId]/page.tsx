@@ -26,6 +26,7 @@ import { OpponentContactMenu } from "@/features/matches/components/OpponentConta
 import { ZaloVoteCopyButton } from "@/features/matches/components/ZaloVoteCard";
 import { listTeamMembers } from "@/features/members/services/memberApiService";
 import { getMatchDetail } from "@/features/matches/services/matchService";
+import { payableItems, paymentRateLabel } from "@/features/matches/utils/paymentSummary";
 import { formatDateTime, formatVnd } from "@/lib/utils/format";
 
 function splitDateTime(value: string) {
@@ -101,14 +102,13 @@ export default async function MatchDetailPage({
     (participant) => participant.response === "not_going",
   ).length;
   const collection = detail.collection;
-  const paidCount =
-    collection?.items.filter((item) => item.status === "paid" || item.status === "overpaid")
-      .length ?? 0;
-  const paidAmount = collection?.items.reduce((total, item) => total + item.amountPaid, 0) ?? 0;
-  const unpaidAmount = collection ? Math.max(0, collection.totalAmount - paidAmount) : 0;
-  const perHeadLabel = collection?.items.length
-    ? formatVnd(collection.items[0]?.amountDue ?? 0)
-    : "Chưa chia";
+  const chargeableItems = payableItems(collection?.items ?? []);
+  const paidCount = chargeableItems.filter((item) => item.amountPaid >= item.amountDue).length;
+  const unpaidAmount = chargeableItems.reduce(
+    (sum, item) => sum + Math.max(0, item.amountDue - item.amountPaid),
+    0,
+  );
+  const perHeadLabel = collection?.items.length ? paymentRateLabel(collection.items) : "Chưa chia";
   const noteText = detail.match.note || "Không có ghi chú";
 
   return (
@@ -230,7 +230,7 @@ export default async function MatchDetailPage({
             <span className="text-kicker">Chia tiền sân</span>
             <h2>{formatVnd(detail.match.pitchCost)}</h2>
             <p className="muted">
-              {goingParticipants.length} người tham gia · {perHeadLabel}/người
+              {goingParticipants.length} người tham gia · Mức đóng: {perHeadLabel}
             </p>
           </div>
           <span className="match-detail-icon match-detail-money-icon">
@@ -247,7 +247,7 @@ export default async function MatchDetailPage({
               <span className="match-detail-money-summary-copy">
                 <small>Đã thu</small>
                 <strong>
-                  {paidCount}/{collection.items.length}
+                  {paidCount}/{chargeableItems.length}
                 </strong>
               </span>
             </div>
@@ -265,7 +265,7 @@ export default async function MatchDetailPage({
                 <UserOutlined />
               </span>
               <span className="match-detail-money-summary-copy">
-                <small>Mỗi người</small>
+                <small>Mức đóng</small>
                 <strong>{perHeadLabel}</strong>
               </span>
             </div>
@@ -316,7 +316,7 @@ export default async function MatchDetailPage({
                   </span>
                   <div>
                     <strong>{participant.participantName}</strong>
-                    <p className="muted">Tham gia</p>
+                    <p className="muted">{participant.guestId ? "Khách" : "Thành viên"}</p>
                   </div>
                 </div>
               ))

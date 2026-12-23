@@ -1,5 +1,6 @@
 export type TeamRole = "owner" | "captain" | "treasurer" | "member";
 export type MemberStatus = "active" | "pending" | "inactive";
+export type MemberType = "normal" | "student";
 
 export type TeamMember = {
   id: string;
@@ -11,6 +12,8 @@ export type TeamMember = {
   role: TeamRole;
   status: MemberStatus;
   isRegular: boolean;
+  memberType: MemberType;
+  fixedMatchFee: number | null;
   avatarUrl?: string;
   joinedAt: string;
 };

@@ -7,7 +7,12 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Alert, App, Button, Collapse, Modal, Progress, Tag } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
-import type { MatchSplit, MatchSplitSummary } from "@/features/matches/paymentTypes";
+import {
+  payableItems,
+  paymentRateLabel,
+  summarizeMatchSplit,
+} from "@/features/matches/utils/paymentSummary";
+import type { MatchSplit } from "@/features/matches/paymentTypes";
 import type { Match } from "@/features/matches/types";
 import type { TeamMember } from "@/features/members/types";
 import { uiColors } from "@/lib/constants/colors";
@@ -43,19 +48,15 @@ export function StatisticsOverview({
     items: MemberDebtMatch[];
     submittingKey: string;
   } | null>(null);
-  const memberById = useMemo(
-    () => new Map(members.map((member) => [member.id, member])),
-    [members],
-  );
   const matchById = useMemo(() => new Map(matches.map((item) => [item.id, item])), [matches]);
   const currentMonthKey = currentMonth();
   const [selectedDebtMonth, setSelectedDebtMonth] = useState(currentMonthKey);
-  const latestSummary = split ? getSplitSummary(split, memberById) : null;
+  const latestSummary = split ? summarizeMatchSplit(split) : null;
   const splitSummaries = matchSplits
     .map((item) => ({
       split: item,
       match: matchById.get(item.matchId),
-      summary: getSplitSummary(item, memberById),
+      summary: summarizeMatchSplit(item),
     }))
     .sort((a, b) => Number(a.summary.isComplete) - Number(b.summary.isComplete));
   const unpaidMatchSummaries = splitSummaries.filter((item) => !item.summary.isComplete);
@@ -386,8 +387,8 @@ export function StatisticsOverview({
           </div>
           <div className="statistics-latest-money">
             <div>
-              <span className="text-kicker">Mỗi người</span>
-              <strong>{formatVnd(latestSummary.perHead)}</strong>
+              <span className="text-kicker">Mức đóng</span>
+              <strong>{paymentRateLabel(split.items)}</strong>
             </div>
             <div>
               <span className="text-kicker">Đã đóng</span>
@@ -408,13 +409,15 @@ export function StatisticsOverview({
             <span className="muted">Còn thiếu</span>
             <strong>{formatVnd(latestSummary.unpaidAmount)}</strong>
           </div>
-          {(latestSummary.unpaidMembers ?? []).length ? (
+          {payableItems(split.items).some((item) => item.amountPaid < item.amountDue) ? (
             <div className="statistics-tag-list">
-              {(latestSummary.unpaidMembers ?? []).map((member) => (
-                <Tag key={member.id} color="magenta" style={{ marginInlineEnd: 0 }}>
-                  {displayMemberName(member)}
-                </Tag>
-              ))}
+              {payableItems(split.items)
+                .filter((item) => item.amountPaid < item.amountDue)
+                .map((item) => (
+                  <Tag key={item.id} color="magenta" style={{ marginInlineEnd: 0 }}>
+                    {item.participantName}
+                  </Tag>
+                ))}
             </div>
           ) : null}
           <Link href={`/matches/${match.id}/payments`}>
@@ -448,7 +451,7 @@ export function StatisticsOverview({
                   <strong>vs {match?.opponentName ?? "Chưa rõ đối thủ"}</strong>
                   <span className="muted">
                     {match
-                      ? `${formatDateShort(match.date)} · ${formatVnd(summary.perHead)}/người`
+                      ? `${formatDateShort(match.date)} · ${paymentRateLabel(item.items)}`
                       : formatVnd(item.totalAmount)}
                   </span>
                 </span>
@@ -481,21 +484,15 @@ export function StatisticsOverview({
           bordered={false}
           expandIconPosition="end"
           className="match-payments-collapse"
-          items={matchSplits.map((item) =>
-            buildMatchSplitPanel(item, matchById.get(item.matchId), memberById),
-          )}
+          items={matchSplits.map((item) => buildMatchSplitPanel(item, matchById.get(item.matchId)))}
         />
       </section>
     </div>
   );
 }
 
-function buildMatchSplitPanel(
-  split: MatchSplit,
-  match: Match | undefined,
-  memberById: Map<string, TeamMember>,
-) {
-  const summary = getSplitSummary(split, memberById);
+function buildMatchSplitPanel(split: MatchSplit, match: Match | undefined) {
+  const summary = summarizeMatchSplit(split);
 
   return {
     key: split.matchId,
@@ -505,7 +502,7 @@ function buildMatchSplitPanel(
           <strong>vs {match?.opponentName ?? "Chưa rõ đối thủ"}</strong>
           <span className="muted">
             {match
-              ? `${formatDateShort(match.date)} · ${formatVnd(split.totalAmount)} · ${formatVnd(summary.perHead)}/người`
+              ? `${formatDateShort(match.date)} · ${formatVnd(split.totalAmount)} · ${paymentRateLabel(split.items)}`
               : formatVnd(split.totalAmount)}
           </span>
         </span>
@@ -520,19 +517,24 @@ function buildMatchSplitPanel(
     children: (
       <div className="page-stack" style={{ gap: 12 }}>
         <div className="statistics-split-money-grid">
-          <MiniMoney label="Mỗi người" value={summary.perHead} />
+          <div className="mini-money">
+            <span className="text-kicker">Mức đóng</span>
+            <strong>{paymentRateLabel(split.items)}</strong>
+          </div>
           <MiniMoney label="Đã thu" value={summary.paidAmount} />
           <MiniMoney label="Còn thiếu" value={summary.unpaidAmount} danger />
         </div>
         <div>
           <span className="text-kicker">Còn thiếu</span>
           <div className="statistics-tag-list">
-            {(summary.unpaidMembers ?? []).length ? (
-              (summary.unpaidMembers ?? []).map((member) => (
-                <Tag key={member.id} color="magenta" style={{ marginInlineEnd: 0 }}>
-                  {displayMemberName(member)} · {formatVnd(summary.perHead)}
-                </Tag>
-              ))
+            {payableItems(split.items).some((item) => item.amountPaid < item.amountDue) ? (
+              payableItems(split.items)
+                .filter((item) => item.amountPaid < item.amountDue)
+                .map((item) => (
+                  <Tag key={item.id} color="magenta" style={{ marginInlineEnd: 0 }}>
+                    {item.participantName} · {formatVnd(item.amountDue - item.amountPaid)}
+                  </Tag>
+                ))
             ) : (
               <Tag color="success">Đã thu đủ</Tag>
             )}
@@ -541,11 +543,13 @@ function buildMatchSplitPanel(
         <div>
           <span className="text-kicker">Đã đóng</span>
           <div className="statistics-tag-list">
-            {(summary.paidMembers ?? []).map((member) => (
-              <Tag key={member.id} color="green" style={{ marginInlineEnd: 0 }}>
-                {displayMemberName(member)}
-              </Tag>
-            ))}
+            {payableItems(split.items)
+              .filter((item) => item.amountPaid >= item.amountDue)
+              .map((item) => (
+                <Tag key={item.id} color="green" style={{ marginInlineEnd: 0 }}>
+                  {item.participantName}
+                </Tag>
+              ))}
           </div>
         </div>
       </div>
@@ -644,13 +648,14 @@ function buildMonthlyDebtReport(
     }
 
     split.items.forEach((item) => {
-      if (!item.chargeable || !item.membershipId) {
+      if (!item.chargeable || item.status === "waived" || (!item.membershipId && !item.guestId)) {
         return;
       }
 
-      const row = rowsByMember.get(item.membershipId) ?? {
-        memberId: item.membershipId,
-        name: item.participantName,
+      const personId = item.membershipId ?? (item.guestId as string);
+      const row = rowsByMember.get(personId) ?? {
+        memberId: personId,
+        name: item.participantName + (item.guestId ? " · Khách" : ""),
         matchCount: 0,
         dueAmount: 0,
         paidAmount: 0,
@@ -720,48 +725,6 @@ function getInitials(name: string) {
 function formatMonthLabel(monthKey: string) {
   const [year, month] = monthKey.split("-");
   return "Tháng " + Number(month) + " / " + year;
-}
-
-function getSplitPerHead(split: MatchSplit, totalCount: number) {
-  const firstDueItem = split.items.find((item) => item.chargeable && item.amountDue > 0);
-  return (
-    firstDueItem?.amountDue ??
-    (totalCount ? Math.round(split.totalAmount / totalCount / 1000) * 1000 : 0)
-  );
-}
-
-function getSplitSummary(
-  split: MatchSplit,
-  memberById: Map<string, TeamMember>,
-): MatchSplitSummary {
-  const perHead = getSplitPerHead(split, split.includedMemberIds.length);
-  const paidMembers = split.paidMemberIds
-    .map((id) => memberById.get(id))
-    .filter((member): member is TeamMember => Boolean(member));
-  const unpaidMembers = split.includedMemberIds
-    .filter((id) => !split.paidMemberIds.includes(id))
-    .map((id) => memberById.get(id))
-    .filter((member): member is TeamMember => Boolean(member));
-  const paidAmount = split.items.reduce((sum, item) => sum + item.amountPaid, 0);
-  const dueAmount = split.items
-    .filter((item) => item.chargeable)
-    .reduce((sum, item) => sum + item.amountDue, 0);
-
-  return {
-    ...split,
-    perHead,
-    total: split.includedMemberIds.length,
-    paid: split.paidMemberIds.length,
-    paidAmount,
-    unpaidAmount: Math.max(0, dueAmount - paidAmount),
-    totalCount: split.includedMemberIds.length,
-    paidCount: split.paidMemberIds.length,
-    unpaidCount: unpaidMembers.length,
-    paidMembers,
-    unpaidMembers,
-    unpaidMemberIds: split.includedMemberIds.filter((id) => !split.paidMemberIds.includes(id)),
-    isComplete: unpaidMembers.length === 0,
-  };
 }
 
 function currentMonth() {

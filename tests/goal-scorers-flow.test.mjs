@@ -119,6 +119,8 @@ function matchForm() {
       antd: { Button: "Button", Checkbox: "Checkbox", Space: "Space", Tag: "Tag" },
       "@/components/common/LogoLoading": { LogoLoading: "LogoLoading" },
       "@/components/common/MoneyInput": { MoneyInput: "MoneyInput" },
+      "@/features/matches/components/MatchGuestFields": { MatchGuestFields: "MatchGuestFields" },
+      "@/features/matches/guestTypes": load("features/matches/guestTypes.ts"),
       "@/features/matches/components/GoalScorersDialog": { GoalScorersDialog: "GoalScorersDialog" },
       "@/features/matches/components/ZaloVoteCard": { ZaloVoteDialog: "ZaloVoteDialog" },
       "@/lib/utils/format": format,

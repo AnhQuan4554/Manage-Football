@@ -3,6 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, App, Button, Checkbox } from "antd";
+import { MemberPricingFields } from "@/features/members/components/MemberPricingFields";
+import { parseMoneyInput } from "@/lib/utils/format";
+import type { MemberType } from "@/features/members/types";
 import { LogoLoading } from "@/components/common/LogoLoading";
 import type { AppResponse } from "@/lib/response";
 import type { TeamMember } from "@/features/members/types";
@@ -30,6 +33,11 @@ export function EditMemberForm({ member }: EditMemberFormProps) {
       nickname: String(formData.get("nickname") ?? ""),
       phone: String(formData.get("phone") ?? ""),
       shirtNumber,
+      memberType: String(formData.get("memberType") ?? "normal") as MemberType,
+      fixedMatchFee:
+        formData.get("memberType") === "student"
+          ? parseMoneyInput(String(formData.get("fixedMatchFee") ?? ""))
+          : null,
       isRegular: formData.has("isRegular"),
     };
 
@@ -111,6 +119,12 @@ export function EditMemberForm({ member }: EditMemberFormProps) {
         </Checkbox>
         <small className="muted">Tự chọn khi tạo trận mới nếu thành viên đang hoạt động.</small>
       </div>
+
+      <MemberPricingFields
+        disabled={submitting}
+        memberType={member.memberType}
+        fixedMatchFee={member.fixedMatchFee}
+      />
 
       <Button type="primary" htmlType="submit" disabled={submitting} block>
         Lưu thay đổi

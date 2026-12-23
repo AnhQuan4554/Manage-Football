@@ -13,8 +13,12 @@ export default async function StatisticsPage() {
   ]);
   const data = payments.data!;
   const split =
-    data.matchSplits.find((item) => item.paidMemberIds.length < item.includedMemberIds.length) ??
-    data.matchSplits[0];
+    data.matchSplits.find((item) =>
+      item.items.some(
+        (person) =>
+          person.chargeable && person.status !== "waived" && person.amountPaid < person.amountDue,
+      ),
+    ) ?? data.matchSplits[0];
   const match = split ? matches.data?.find((item) => item.id === split.matchId) : undefined;
 
   return (

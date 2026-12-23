@@ -5,6 +5,7 @@ import { CollectionPaymentList } from "@/features/matches/components/CollectionP
 import { getMatchById } from "@/features/matches/services/matchService";
 import { getMatchSplit } from "@/features/matches/services/matchPaymentService";
 import { getMembers } from "@/features/members/services/memberService";
+import { paymentRateLabel, summarizeMatchSplit } from "@/features/matches/utils/paymentSummary";
 import { formatVnd } from "@/lib/utils/format";
 
 export default async function MatchPaymentsPage({
@@ -21,8 +22,7 @@ export default async function MatchPaymentsPage({
   const matchData = match.data;
   const splitData = split.data;
   if (!matchData || !splitData) return <PageHeader title="Chưa có dữ liệu chia tiền" />;
-  const totalPeople = splitData.includedMemberIds.length;
-  const perHead = totalPeople ? splitData.totalAmount / totalPeople : 0;
+  const summary = summarizeMatchSplit(splitData);
 
   return (
     <div className="page-stack match-payments-page">
@@ -33,7 +33,8 @@ export default async function MatchPaymentsPage({
         subtitle={`Pinkstorm FC vs ${matchData.opponentName}`}
       />
       <Card className="surface">
-        <Statistic title="Mỗi người cần đóng" value={formatVnd(perHead)} />
+        <Statistic title="Mức đóng" value={paymentRateLabel(splitData.items)} />
+        <Statistic title="Số người cần đóng" value={summary.totalCount} />
         <Statistic title="Tổng tiền chia" value={formatVnd(splitData.totalAmount)} />
       </Card>
       <Card className="surface" title="Người trong danh sách chia tiền">

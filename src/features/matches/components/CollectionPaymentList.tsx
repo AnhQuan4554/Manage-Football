@@ -66,7 +66,12 @@ export function CollectionPaymentList({
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const memberById = new Map(members.map((member) => [member.id, member]));
   const selectableItemIds = items
-    .filter((item) => item.status === "unpaid" || item.status === "partial")
+    .filter(
+      (item) =>
+        item.chargeable &&
+        item.amountDue > item.amountPaid &&
+        (item.status === "unpaid" || item.status === "partial"),
+    )
     .map((item) => item.id);
   const selectableItemIdSet = new Set(selectableItemIds);
   const selectedSelectableCount = selectedItemIds.filter((itemId) =>
@@ -209,7 +214,10 @@ export function CollectionPaymentList({
           const member = item.membershipId ? memberById.get(item.membershipId) : undefined;
           const meta = statusMeta[item.status];
           const paidAt = formatPaidAt(item.paidAt);
-          const canMarkPaid = item.status === "unpaid" || item.status === "partial";
+          const canMarkPaid =
+            item.chargeable &&
+            item.amountDue > item.amountPaid &&
+            (item.status === "unpaid" || item.status === "partial");
           const canUndo = item.status === "paid" || item.status === "overpaid";
           const isSubmitting = submittingId === item.id;
           const isSelectable = selectableItemIdSet.has(item.id);
@@ -239,7 +247,10 @@ export function CollectionPaymentList({
 
               <div style={{ minWidth: 0 }}>
                 <Space wrap size={8}>
-                  <strong>{member?.nickname || item.participantName}</strong>
+                  <strong>
+                    {member?.nickname || item.participantName}
+                    {item.guestId ? " · Khách" : ""}
+                  </strong>
                   <Tag color={meta.color}>{meta.label}</Tag>
                 </Space>
                 <p className="muted" style={{ margin: "6px 0 0" }}>
