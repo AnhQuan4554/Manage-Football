@@ -87,7 +87,7 @@ type DbCollection = {
   updated_at: string;
 };
 
-type DbCollectionItem = {
+export type DbCollectionItem = {
   id: string;
   collection_id: string;
   membership_id: string | null;
@@ -179,6 +179,7 @@ export type CollectionItemPaymentInput = {
 export type BulkCollectionItemPaymentInput = {
   action: "mark_paid";
   itemIds: string[];
+  expectedMissing?: Record<string, number>;
   paidAt: string;
   paymentNote?: string | null;
 };
@@ -236,7 +237,7 @@ const matchSelect =
   "id, team_id, opponent_name, opponent_phone, home_score, away_score, match_date_time, venue_name, address, pitch_cost, opponent_contribution, note, status, cancelled_reason, published_at, completed_at, created_by, updated_by, created_at, updated_at";
 const collectionSelect =
   "id, team_id, match_id, type, title, total_amount, status, rounding_step, note, due_date, closed_at, created_by, created_at, updated_at";
-const collectionItemSelect =
+export const collectionItemSelect =
   "id, collection_id, membership_id, guest_id, participant_name, amount_due, amount_paid, status, chargeable, note, paid_at, fully_paid_at, paid_by, payment_note, created_at, updated_at";
 
 function asNumber(value: number | string | null | undefined) {
@@ -297,7 +298,7 @@ function normalizeCollection(row: DbCollection) {
   };
 }
 
-function normalizeCollectionItem(row: DbCollectionItem) {
+export function normalizeCollectionItem(row: DbCollectionItem) {
   return {
     id: row.id,
     membershipId: row.membership_id,
@@ -1492,12 +1493,35 @@ export async function recalculateMatchSplit(
   return ok(response, "Đã cập nhật chia tiền");
 }
 
+type PaymentTarget = string | { expenseId: string };
+
+function findPaymentCollection(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  teamId: string,
+  target: PaymentTarget,
+) {
+  const query = supabase.from("collections").select(collectionSelect).eq("team_id", teamId);
+  return (
+    typeof target === "string"
+      ? query.eq("match_id", target)
+      : query
+          .eq("id", target.expenseId)
+          .is("match_id", null)
+          .in("type", ["party", "other"])
+          .in("status", ["open", "closed"])
+  ).maybeSingle();
+}
+
 export async function updateCollectionItemsPayment(
   teamId: string,
-  matchId: string,
+  matchId: PaymentTarget,
   input: BulkCollectionItemPaymentInput,
 ): Promise<AppResponse<ReturnType<typeof normalizeCollectionItem>[]>> {
-  if (input.action !== "mark_paid") {
+  if (
+    !input ||
+    input.action !== "mark_paid" ||
+    (input.paymentNote != null && typeof input.paymentNote !== "string")
+  ) {
     return fail("action is invalid", "Hành động cập nhật tiền không hợp lệ");
   }
 
@@ -1518,24 +1542,23 @@ export async function updateCollectionItemsPayment(
     return fail("itemIds is required", "Chọn ít nhất một người để xác nhận đã đóng");
   }
 
-  if (!input.paidAt || Number.isNaN(Date.parse(input.paidAt))) {
+  if (typeof input.paidAt !== "string" || Number.isNaN(Date.parse(input.paidAt))) {
     return fail("paidAt is invalid", "Thời gian đóng tiền không hợp lệ");
   }
 
   const supabase = await createClient();
-  const { data: collection, error: collectionError } = await supabase
-    .from("collections")
-    .select(collectionSelect)
-    .eq("team_id", teamId)
-    .eq("match_id", matchId)
-    .maybeSingle();
+  const { data: collection, error: collectionError } = await findPaymentCollection(
+    supabase,
+    teamId,
+    matchId,
+  );
 
   if (collectionError) {
     return fail(collectionError.message, "Không thể tải đợt thu tiền");
   }
 
   if (!collection) {
-    return fail("NOT_FOUND", "Chưa có đợt thu tiền cho trận này");
+    return fail("NOT_FOUND", "Không tìm thấy đợt thu tiền");
   }
 
   const collectionId = (collection as DbCollection).id;
@@ -1551,11 +1574,23 @@ export async function updateCollectionItemsPayment(
 
   const currentItems = (items ?? []) as DbCollectionItem[];
   if (currentItems.length !== itemIds.length) {
-    return fail("ITEM_NOT_FOUND", "Một số khoản đóng tiền không thuộc trận này");
+    return fail("ITEM_NOT_FOUND", "Một số khoản không thuộc đợt thu này");
   }
 
+  if (
+    input.expectedMissing !== undefined &&
+    currentItems.some(
+      (item) =>
+        input.expectedMissing?.[item.id] !== asNumber(item.amount_due) - asNumber(item.amount_paid),
+    )
+  ) {
+    return fail("AMOUNT_CHANGED", "Số tiền đã thay đổi. Vui lòng kiểm tra lại trước khi xác nhận.");
+  }
   const invalidItems = currentItems.filter(
-    (item) => item.status !== "unpaid" && item.status !== "partial",
+    (item) =>
+      item.chargeable === false ||
+      asNumber(item.amount_due) <= asNumber(item.amount_paid) ||
+      (item.status !== "unpaid" && item.status !== "partial"),
   );
   if (invalidItems.length) {
     return fail("ITEM_STATUS_INVALID", "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu");
@@ -1578,11 +1613,18 @@ export async function updateCollectionItemsPayment(
       })
       .eq("id", item.id)
       .eq("collection_id", collectionId)
+      .eq("amount_due", item.amount_due)
+      .eq("amount_paid", item.amount_paid)
+      .eq("status", item.status)
+      .eq("chargeable", true)
       .select(collectionItemSelect)
       .single();
 
-    if (updateError) {
-      return fail(updateError.message, "Không thể cập nhật một khoản đóng tiền");
+    if (updateError || !updatedItem) {
+      return fail(
+        updateError?.message ?? "STALE_PAYMENT",
+        "Khoản thu đã thay đổi hoặc chưa thể cập nhật. Vui lòng kiểm tra lại.",
+      );
     }
 
     updatedItems.push(normalizeCollectionItem(updatedItem as DbCollectionItem));
@@ -1593,32 +1635,38 @@ export async function updateCollectionItemsPayment(
 
 export async function updateCollectionItemPayment(
   teamId: string,
-  matchId: string,
+  matchId: PaymentTarget,
   itemId: string,
   input: CollectionItemPaymentInput,
 ): Promise<AppResponse<ReturnType<typeof normalizeCollectionItem>>> {
-  if (input.action !== "mark_paid" && input.action !== "mark_unpaid") {
+  if (
+    !input ||
+    (input.action !== "mark_paid" && input.action !== "mark_unpaid") ||
+    (input.paymentNote != null && typeof input.paymentNote !== "string")
+  ) {
     return fail("action is invalid", "Hành động cập nhật tiền không hợp lệ");
   }
 
-  if (input.action === "mark_paid" && (!input.paidAt || Number.isNaN(Date.parse(input.paidAt)))) {
+  if (
+    input.action === "mark_paid" &&
+    (typeof input.paidAt !== "string" || Number.isNaN(Date.parse(input.paidAt)))
+  ) {
     return fail("paidAt is invalid", "Thời gian đóng tiền không hợp lệ");
   }
 
   const supabase = await createClient();
-  const { data: collection, error: collectionError } = await supabase
-    .from("collections")
-    .select(collectionSelect)
-    .eq("team_id", teamId)
-    .eq("match_id", matchId)
-    .maybeSingle();
+  const { data: collection, error: collectionError } = await findPaymentCollection(
+    supabase,
+    teamId,
+    matchId,
+  );
 
   if (collectionError) {
     return fail(collectionError.message, "Không thể tải đợt thu tiền");
   }
 
   if (!collection) {
-    return fail("NOT_FOUND", "Chưa có đợt thu tiền cho trận này");
+    return fail("NOT_FOUND", "Không tìm thấy đợt thu tiền");
   }
 
   const { data: item, error: itemError } = await supabase
@@ -1637,6 +1685,18 @@ export async function updateCollectionItemPayment(
   }
 
   const currentItem = item as DbCollectionItem;
+  if (
+    typeof matchId !== "string" &&
+    (!currentItem.chargeable ||
+      currentItem.status === "waived" ||
+      (input.action === "mark_paid" &&
+        asNumber(currentItem.amount_due) <= asNumber(currentItem.amount_paid)) ||
+      (input.action === "mark_unpaid" &&
+        currentItem.status !== "paid" &&
+        currentItem.status !== "overpaid"))
+  ) {
+    return fail("ITEM_STATUS_INVALID", "Khoản thu đã thay đổi. Vui lòng tải lại.");
+  }
   if (
     input.action === "mark_paid" &&
     currentItem.status !== "unpaid" &&
@@ -1672,11 +1732,17 @@ export async function updateCollectionItemPayment(
     .update(patch)
     .eq("id", currentItem.id)
     .eq("collection_id", currentItem.collection_id)
+    .eq("amount_due", currentItem.amount_due)
+    .eq("amount_paid", currentItem.amount_paid)
+    .eq("status", currentItem.status)
     .select(collectionItemSelect)
     .single();
 
-  if (updateError) {
-    return fail(updateError.message, "Không thể cập nhật trạng thái đóng tiền");
+  if (updateError || !updatedItem) {
+    return fail(
+      updateError?.message ?? "STALE_PAYMENT",
+      "Khoản thu đã thay đổi hoặc chưa thể cập nhật. Vui lòng kiểm tra lại.",
+    );
   }
 
   return ok(

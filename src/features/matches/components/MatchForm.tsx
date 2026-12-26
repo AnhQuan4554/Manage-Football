@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Checkbox, Space, Tag } from "antd";
+import { Button, Space } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
-import { MatchGuestFields } from "@/features/matches/components/MatchGuestFields";
+import { ParticipantFields } from "@/features/matches/components/ParticipantFields";
 import { validateMatchGuests, type MatchGuestInput } from "@/features/matches/guestTypes";
 import { MoneyInput } from "@/components/common/MoneyInput";
 import { GoalScorersDialog } from "@/features/matches/components/GoalScorersDialog";
@@ -82,10 +82,6 @@ function toDateTime(date: string, time: string) {
   return new Date(date + "T" + time + ":00+07:00").toISOString();
 }
 
-function displayMemberName(member: TeamMember) {
-  return member.nickname?.trim() || member.fullName;
-}
-
 function parseScoreInput(value: string) {
   const numberValue = Number(value || 0);
   return Number.isFinite(numberValue) ? Math.max(0, Math.trunc(numberValue)) : 0;
@@ -152,14 +148,6 @@ export function MatchForm({
       values.venueName,
     ],
   );
-
-  function toggleParticipant(memberId: string, checked: boolean) {
-    setParticipantMemberIds((current) =>
-      checked
-        ? Array.from(new Set([...current, memberId]))
-        : current.filter((id) => id !== memberId),
-    );
-  }
 
   function openCreatedMatch() {
     if (!createdMatch) {
@@ -396,72 +384,33 @@ export function MatchForm({
         <section className="surface-card match-form-section">
           <p className="text-kicker">Chi phí trận đã qua</p>
           <div>
-            <label>Tổng tiền đội phải trả (đ)</label>
+            <label htmlFor="pitch-cost">Tổng tiền đội phải trả (đ)</label>
             <MoneyInput
+              id="pitch-cost"
+              thousands
+              aria-describedby="pitch-cost-help"
               className="field"
               value={values.pitchCost}
               onChange={(pitchCost) => setValues((current) => ({ ...current, pitchCost }))}
               placeholder="700.000"
             />
+            <small id="pitch-cost-help" className="muted">
+              Nhập theo nghìn đồng. Gõ 500 để nhập 500.000 đ.
+            </small>
           </div>
         </section>
       ) : null}
 
       {mode === "create" || requiresParticipants ? (
-        <section className="surface-card match-form-section">
-          <div className="match-form-section-head">
-            <div>
-              <p className="text-kicker">Thành viên tham gia</p>
-              <strong>
-                {isEdit ? "Chọn người đã đá trận này" : "Chọn người dự kiến tham gia"}
-              </strong>
-            </div>
-            <Tag className="match-form-count">
-              {participantMemberIds.length + guests.length} người
-            </Tag>
-          </div>
-          {!isEdit && (
-            <p className="match-selection-note muted">
-              Chỉ thành viên đang hoạt động và thường xuyên đá được chọn sẵn. Bạn có thể thay đổi
-              danh sách riêng cho trận này.
-            </p>
-          )}
-          <div className="match-participant-actions">
-            <Button
-              size="small"
-              onClick={() => setParticipantMemberIds(memberOptions.map((member) => member.id))}
-            >
-              Chọn tất cả
-            </Button>
-            <Button size="small" onClick={() => setParticipantMemberIds([])}>
-              Bỏ chọn
-            </Button>
-          </div>
-          <div className="match-participant-grid">
-            {memberOptions.map((member) => (
-              <Checkbox
-                key={member.id}
-                className="match-participant-option"
-                checked={participantMemberIds.includes(member.id)}
-                onChange={(event) => toggleParticipant(member.id, event.target.checked)}
-              >
-                <span>
-                  <strong>{displayMemberName(member)}</strong>
-                  <small>
-                    #{member.shirtNumber || "--"} · {member.fullName}
-                    {member.memberType === "student" ? " · Sinh viên" : ""}
-                  </small>
-                </span>
-              </Checkbox>
-            ))}
-          </div>
-          {!memberOptions.length ? (
-            <p className="muted" style={{ margin: 0 }}>
-              Chưa có thành viên đang hoạt động để chọn.
-            </p>
-          ) : null}
-          <MatchGuestFields guests={guests} onChange={setGuests} disabled={pending} />
-        </section>
+        <ParticipantFields
+          mode={mode}
+          memberOptions={memberOptions}
+          participantMemberIds={participantMemberIds}
+          setParticipantMemberIds={setParticipantMemberIds}
+          guests={guests}
+          setGuests={setGuests}
+          pending={pending}
+        />
       ) : null}
 
       <section className="surface-card match-form-section">

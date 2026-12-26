@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { statisticsLinks } from "@/lib/constants/navigation";
 
-export function StatisticsTabs({ current }: { current: "finance" | "matches" | "opponents" }) {
+export function StatisticsTabs({
+  current,
+}: {
+  current: "finance" | "expenses" | "matches" | "opponents";
+}) {
   const active = {
     finance: "/statistics",
+    expenses: "/statistics/expenses",
     matches: "/statistics/matches",
     opponents: "/statistics/opponents",
   }[current];
@@ -16,7 +21,15 @@ export function StatisticsTabs({ current }: { current: "finance" | "matches" | "
           prefetch={false}
           aria-current={href === active ? "page" : undefined}
         >
-          <Icon /> {label}
+          <Icon />
+          {href === "/statistics/opponents" ? (
+            <>
+              <span className="tab-full">{label}</span>
+              <span className="tab-short">Đối đầu</span>
+            </>
+          ) : (
+            label
+          )}
         </Link>
       ))}
     </nav>

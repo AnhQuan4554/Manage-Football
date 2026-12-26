@@ -25,8 +25,9 @@ function monday(date: string) {
 }
 
 export function weeklyForm(matches: PlayedMatch[], today: string) {
-  const start = monday(today) - 7 * 7 * day;
-  const weeks = Array.from({ length: 8 }, (_, index) => ({
+  const weekCount = 5;
+  const start = monday(today) - (weekCount - 1) * 7 * day;
+  const weeks = Array.from({ length: weekCount }, (_, index) => ({
     tuesday: new Date(start + (index * 7 + 1) * day).toISOString().slice(0, 10),
     matches: [] as PlayedMatch[],
   }));

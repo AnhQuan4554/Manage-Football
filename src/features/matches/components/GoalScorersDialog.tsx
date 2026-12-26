@@ -47,6 +47,8 @@ export function GoalScorersDialog({ teamId, matchId, afterPayment = false, onFin
     (row) => row.goals === null || !Number.isInteger(row.goals) || row.goals < (row.custom ? 6 : 1),
   );
   const exceedsScore = data !== null && total > data.homeScore;
+  const noGoals = data?.homeScore === 0 && !data.scorers.length;
+  const nothingToSave = !drafts.length && !data?.scorers.length;
 
   function changeDraft(participantId: string, patch: Partial<Draft>) {
     setDrafts((current) =>
@@ -55,7 +57,7 @@ export function GoalScorersDialog({ teamId, matchId, afterPayment = false, onFin
   }
 
   async function save() {
-    if (!data || saving || invalidCount || exceedsScore) return;
+    if (!data || saving || invalidCount || exceedsScore || nothingToSave) return;
     setSaving(true);
     setError(null);
     try {
@@ -81,6 +83,8 @@ export function GoalScorersDialog({ teamId, matchId, afterPayment = false, onFin
   return (
     <Modal
       open
+      centered
+      className="scorers-modal"
       title="Cập nhật cầu thủ ghi bàn"
       width={600}
       onCancel={saving ? undefined : onFinish}
@@ -89,28 +93,33 @@ export function GoalScorersDialog({ teamId, matchId, afterPayment = false, onFin
       keyboard={!saving}
       footer={[
         <Button key="skip" disabled={saving} onClick={onFinish}>
-          {afterPayment ? "Bỏ qua" : "Đóng"}
+          {noGoals ? "Hoàn tất" : afterPayment ? "Bỏ qua" : "Đóng"}
         </Button>,
-        <Button
-          key="save"
-          type="primary"
-          disabled={loading || saving || !data || invalidCount || exceedsScore}
-          onClick={save}
-        >
-          Lưu ghi bàn
-        </Button>,
+        !noGoals && (
+          <Button
+            key="save"
+            type="primary"
+            disabled={loading || saving || !data || invalidCount || exceedsScore || nothingToSave}
+            onClick={save}
+          >
+            Lưu ghi bàn
+          </Button>
+        ),
       ]}
     >
       <div className="goal-scorers-dialog" aria-busy={loading || saving}>
         {afterPayment ? (
           <p className="goal-scorers-success">Đã lưu chi phí và chia tiền thành công.</p>
         ) : null}
-        <p className="muted">
-          Chọn cầu thủ ghi bàn, mặc định mỗi người 1 bàn. Bạn có thể bỏ qua và cập nhật sau trong
-          chi tiết trận.
-        </p>
+        {noGoals ? (
+          <p className="muted">Đội không ghi bàn ở trận này. Bạn có thể hoàn tất ngay.</p>
+        ) : (
+          <p className="muted">
+            Mỗi người được chọn mặc định 1 bàn. Bạn có thể cập nhật sau trong chi tiết trận.
+          </p>
+        )}
         {loading ? <LogoLoading label="Đang tải cầu thủ..." size="sm" /> : null}
-        {data && !loading ? (
+        {data && !loading && !noGoals ? (
           <>
             <label htmlFor="goal-scorers-select">Cầu thủ ghi bàn</label>
             <Select

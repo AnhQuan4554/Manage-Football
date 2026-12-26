@@ -119,7 +119,7 @@ function matchForm() {
       antd: { Button: "Button", Checkbox: "Checkbox", Space: "Space", Tag: "Tag" },
       "@/components/common/LogoLoading": { LogoLoading: "LogoLoading" },
       "@/components/common/MoneyInput": { MoneyInput: "MoneyInput" },
-      "@/features/matches/components/MatchGuestFields": { MatchGuestFields: "MatchGuestFields" },
+      "@/features/matches/components/ParticipantFields": { ParticipantFields: "ParticipantFields" },
       "@/features/matches/guestTypes": load("features/matches/guestTypes.ts"),
       "@/features/matches/components/GoalScorersDialog": { GoalScorersDialog: "GoalScorersDialog" },
       "@/features/matches/components/ZaloVoteCard": { ZaloVoteDialog: "ZaloVoteDialog" },
@@ -146,6 +146,7 @@ test("cost/split success opens goals afterward; skipping navigates without submi
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "PATCH");
   const body = JSON.parse(calls[0].body);
+  assert.equal(body.pitchCost, 700000);
   assert.equal(body.recalculateSplit, true);
   assert.ok(!("scorers" in body));
   assert.deepEqual(navigation, []);
@@ -244,12 +245,25 @@ test("selected players default to one goal, presets/custom counts save separatel
   });
 });
 
-test("exceeding the score blocks save and skipping makes no writes", async (t) => {
+test("a goalless result needs no scorer selection or write", async (t) => {
   const calls = http(t, () => json({ homeScore: 0, participants, scorers: [] }));
   const { app, finished } = scorerDialog();
   const cleanups = await app.mount();
   t.after(() => cleanups.forEach((cleanup) => cleanup?.()));
-  findAll(app.render(), "Select")[0].props.onChange(["first"]);
+  const tree = app.render();
+  assert.equal(findAll(tree, "Select").length, 0);
+  assert.equal(footerButton(tree, "save"), undefined);
+  footerButton(tree, "skip").props.onClick();
+  assert.equal(finished(), 1);
+  assert.equal(calls.length, 1);
+});
+
+test("exceeding the score blocks save and skipping makes no writes", async (t) => {
+  const calls = http(t, () => json({ homeScore: 1, participants, scorers: [] }));
+  const { app, finished } = scorerDialog();
+  const cleanups = await app.mount();
+  t.after(() => cleanups.forEach((cleanup) => cleanup?.()));
+  findAll(app.render(), "Select")[0].props.onChange(["first", "second"]);
   const tree = app.render();
   assert.equal(footerButton(tree, "save").props.disabled, true);
   footerButton(tree, "skip").props.onClick();

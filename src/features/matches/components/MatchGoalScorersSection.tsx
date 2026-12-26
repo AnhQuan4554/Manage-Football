@@ -51,7 +51,9 @@ export function MatchGoalScorersSection({
       ) : (
         <p className="muted">
           {result.success
-            ? "Chưa cập nhật cầu thủ ghi bàn."
+            ? data?.homeScore === 0
+              ? "Đội không ghi bàn ở trận này."
+              : "Chưa cập nhật cầu thủ ghi bàn."
             : (result.message ?? "Chưa thể tải cầu thủ ghi bàn.")}
         </p>
       )}

@@ -53,9 +53,9 @@ test("form keeps empty weeks and all matches in a week, even across New Year", (
     ],
     "2027-01-05",
   );
-  assert.equal(weeks.length, 8);
-  assert.equal(weeks[6].matches.length, 2);
-  assert.equal(weeks[7].tuesday, "2027-01-05");
+  assert.equal(weeks.length, 5);
+  assert.equal(weeks[3].matches.length, 2);
+  assert.equal(weeks[4].tuesday, "2027-01-05");
   assert.equal(weeks[0].matches.length, 0);
   assert.deepEqual(counts, { win: 1, draw: 1, loss: 1 });
   assert.equal(matchOutcome({ homeScore: 0, awayScore: 0 }), "draw");
@@ -76,11 +76,16 @@ function fixture(items = []) {
     from(table) {
       const tables = {
         team_members: roster,
-        collections: [{ id: "collection", team_id: "home", match_id: "match" }],
+        collections: [
+          { id: "collection", team_id: "home", match_id: "match", type: "match", status: "open" },
+          { id: "party", team_id: "home", match_id: null, type: "party", status: "open" },
+          { id: "draft", team_id: "home", match_id: null, type: "party", status: "draft" },
+        ],
         collection_items: items,
       };
       let rows = tables[table] ?? [];
       let single = false;
+      let pendingUpdate;
       function record(action, payload) {
         writes.push({ table, action, payload });
         rows = Array.isArray(payload) ? payload : [{ id: "new", ...rows[0], ...payload }];
@@ -92,6 +97,9 @@ function fixture(items = []) {
         eq(key, value) {
           rows = rows.filter((row) => row[key] === value);
           return query;
+        },
+        is(key, value) {
+          return query.eq(key, value);
         },
         neq(key, value) {
           rows = rows.filter((row) => row[key] !== value);
@@ -112,9 +120,17 @@ function fixture(items = []) {
           return query;
         },
         insert: (payload) => record("insert", payload),
-        update: (payload) => record("update", payload),
+        // PostgREST filters the original values before applying an update.
+        update: (payload) => {
+          pendingUpdate = payload;
+          return query;
+        },
         upsert: (payload) => record("upsert", payload),
         then(resolve) {
+          if (pendingUpdate && rows.length) {
+            writes.push({ table, action: "update", payload: pendingUpdate });
+            rows = rows.map((row) => ({ ...row, ...pendingUpdate }));
+          }
           resolve({ data: single ? rows[0] : rows, error: null });
         },
       };
@@ -189,6 +205,7 @@ const first = "2026-12-09T01:00:00Z";
 const paidAt = "2026-12-15T07:55:00Z";
 const payment = {
   id: "item",
+  chargeable: true,
   collection_id: "collection",
   amount_due: 90000,
   amount_paid: 50000,
@@ -197,6 +214,36 @@ const payment = {
   paid_by: "original-admin",
   fully_paid_at: null,
 };
+
+test("expense payments are team-scoped, reject stale balances and cannot settle a match or a draft", async () => {
+  const input = {
+    action: "mark_paid",
+    itemIds: ["item"],
+    paidAt,
+    expectedMissing: { item: 40000 },
+  };
+  for (const [team, expenseId, balance] of [
+    ["other", "party", 40000],
+    ["home", "draft", 40000],
+    ["home", "collection", 40000],
+    ["home", "party", 30000],
+  ]) {
+    const api = fixture([{ ...payment, collection_id: expenseId }]);
+    const result = await api.updateCollectionItemsPayment(
+      team,
+      { expenseId },
+      { ...input, expectedMissing: { item: balance } },
+    );
+    assert.equal(result.success, false);
+    assert.deepEqual(api.writes, []);
+  }
+  const api = fixture([{ ...payment, collection_id: "party" }]);
+  const result = await api.updateCollectionItemsPayment("home", { expenseId: "party" }, input);
+  assert.equal(result.success, true);
+  assert.equal(result.data[0].amountPaid, 90000);
+  assert.equal(result.data[0].paidAt, first);
+  assert.equal(result.data[0].fullyPaidAt, paidAt);
+});
 
 test("a top-up records the chosen completion time without changing the original confirmation", async () => {
   for (const bulk of [true, false]) {

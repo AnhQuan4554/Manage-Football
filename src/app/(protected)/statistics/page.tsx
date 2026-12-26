@@ -1,40 +1,46 @@
+import { Alert } from "antd";
 import { StatisticsTabs } from "@/features/statistics/components/StatisticsTabs";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatisticsOverview } from "@/features/statistics/components/StatisticsOverview";
-import { getMatchPaymentsOverview } from "@/features/matches/services/matchPaymentService";
-import { getMatches } from "@/features/matches/services/matchService";
+import { getFinance } from "@/features/statistics/services/finance";
+import { getRecentGoals } from "@/features/statistics/services/recentGoals";
 import { getMembers } from "@/features/members/services/memberService";
 
 export default async function StatisticsPage() {
-  const [payments, matches, members] = await Promise.all([
-    getMatchPaymentsOverview(),
-    getMatches(),
+  const [result, members, recent] = await Promise.all([
+    getFinance(),
     getMembers(),
+    getRecentGoals(3),
   ]);
-  const data = payments.data!;
+  const data = result.data;
   const split =
-    data.matchSplits.find((item) =>
+    data?.matchSplits.find((item) =>
       item.items.some(
         (person) =>
           person.chargeable && person.status !== "waived" && person.amountPaid < person.amountDue,
       ),
-    ) ?? data.matchSplits[0];
-  const match = split ? matches.data?.find((item) => item.id === split.matchId) : undefined;
-
+    ) ?? data?.matchSplits[0];
+  const match = data?.matches.find((item) => item.id === split?.matchId);
   return (
     <div className="page-stack">
       <PageHeader
         title="Thống kê"
-        subtitle="Theo dõi tiền sân, công nợ thành viên và các trận cần xử lý."
+        subtitle="Theo dõi tiền sân, các khoản khác và công nợ từng người."
       />
       <StatisticsTabs current="finance" />
-      <StatisticsOverview
-        split={split}
-        match={match}
-        members={members.data ?? []}
-        matchSplits={data.matchSplits}
-        matches={matches.data ?? []}
-      />
+      {data ? (
+        <StatisticsOverview
+          split={split}
+          match={match}
+          members={members.data ?? []}
+          matchSplits={data.matchSplits}
+          matches={data.matches}
+          expenses={data.expenses}
+          recent={recent}
+        />
+      ) : (
+        <Alert type="error" showIcon message={result.message} />
+      )}
     </div>
   );
 }

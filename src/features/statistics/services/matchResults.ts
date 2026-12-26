@@ -11,7 +11,7 @@ export async function getCompletedMatches() {
   const { data, error } = await supabase
     .from("matches")
     .select(
-      "id, opponent_name, match_date_time, venue_name, home_score, away_score, match_participants(response)",
+      "id, opponent_name, match_date_time, venue_name, home_score, away_score, match_participants!match_participants_match_id_fkey(response)",
     )
     .eq("team_id", team.id)
     .eq("status", "completed")

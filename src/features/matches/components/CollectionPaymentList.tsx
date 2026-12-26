@@ -46,14 +46,17 @@ function getBalanceLabel(item: PaymentItem) {
 export function CollectionPaymentList({
   teamId,
   matchId,
+  expenseId,
   items,
   members,
 }: {
   teamId: string;
-  matchId: string;
   items: PaymentItem[];
   members: TeamMember[];
-}) {
+} & ({ matchId: string; expenseId?: never } | { expenseId: string; matchId?: never })) {
+  const endpoint = expenseId
+    ? `/api/teams/${teamId}/expenses/${expenseId}/collection-items`
+    : `/api/teams/${teamId}/matches/${matchId}/collection-items`;
   const router = useRouter();
   const canManage = useCanManage();
   const { message } = App.useApp();
@@ -113,7 +116,7 @@ export function CollectionPaymentList({
     const paidAt = dayjs().second(0).millisecond(0).toISOString();
 
     try {
-      const response = await fetch(`/api/teams/${teamId}/matches/${matchId}/collection-items`, {
+      const response = await fetch(endpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -149,18 +152,15 @@ export function CollectionPaymentList({
       .toISOString();
 
     try {
-      const response = await fetch(
-        `/api/teams/${teamId}/matches/${matchId}/collection-items/${item.id}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action,
-            paidAt,
-            paymentNote,
-          }),
-        },
-      );
+      const response = await fetch(`${endpoint}/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          paidAt,
+          paymentNote,
+        }),
+      });
       const payload = (await response.json()) as PaymentPayload;
 
       if (!response.ok || !payload.success) {
@@ -180,17 +180,9 @@ export function CollectionPaymentList({
 
   return (
     <>
-      <div className="page-stack">
+      <div className="collection-payment-list">
         <AdminOnly>
-          <div
-            style={{
-              alignItems: "center",
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 12,
-              justifyContent: "space-between",
-            }}
-          >
+          <div className="collection-payment-toolbar">
             <Checkbox
               checked={allSelectableSelected}
               indeterminate={partiallySelected}
@@ -226,15 +218,8 @@ export function CollectionPaymentList({
             <div
               key={item.id}
               aria-busy={isSubmitting}
-              style={{
-                alignItems: "center",
-                border: "1px solid rgba(15, 23, 42, 0.08)",
-                borderRadius: 16,
-                display: "grid",
-                gap: 12,
-                gridTemplateColumns: canManage ? "auto minmax(0, 1fr) auto" : "minmax(0, 1fr)",
-                padding: 14,
-              }}
+              className="collection-payment-row"
+              data-manage={canManage || undefined}
             >
               <AdminOnly>
                 <Checkbox
@@ -245,28 +230,28 @@ export function CollectionPaymentList({
                 />
               </AdminOnly>
 
-              <div style={{ minWidth: 0 }}>
-                <Space wrap size={8}>
-                  <strong>
-                    {member?.nickname || item.participantName}
-                    {item.guestId ? " · Khách" : ""}
-                  </strong>
-                  <Tag color={meta.color}>{meta.label}</Tag>
-                </Space>
-                <p className="muted" style={{ margin: "6px 0 0" }}>
-                  Phải đóng {formatVnd(item.amountDue)} · Đã đóng {formatVnd(item.amountPaid)} ·{" "}
-                  {getBalanceLabel(item)}
-                </p>
-                {paidAt ? (
-                  <p className="muted" style={{ margin: "4px 0 0" }}>
-                    Xác nhận lần đầu: {paidAt}
-                  </p>
-                ) : null}
-                {isSubmitting ? <LogoLoading label="Đang cập nhật tiền..." size="sm" /> : null}
+              <div className="payment-person">
+                <strong>
+                  {member?.nickname || item.participantName}
+                  {item.guestId ? " · Khách" : ""}
+                </strong>
+                <Tag color={meta.color}>{meta.label}</Tag>
               </div>
-
+              <div className="payment-amounts">
+                <span>
+                  Phải đóng <b>{formatVnd(item.amountDue)}</b>
+                </span>
+                <span>
+                  Đã đóng <b>{formatVnd(item.amountPaid)}</b>
+                </span>
+                {(item.status === "partial" || item.status === "overpaid") && (
+                  <strong>{getBalanceLabel(item)}</strong>
+                )}
+                {paidAt && <small>Xác nhận lần đầu: {paidAt}</small>}
+                {isSubmitting && <LogoLoading label="Đang cập nhật tiền..." size="sm" />}
+              </div>
               <AdminOnly>
-                <Space wrap style={{ justifyContent: "flex-end" }}>
+                <div className="payment-actions">
                   {canMarkPaid ? (
                     <Button
                       type="primary"
@@ -285,7 +270,7 @@ export function CollectionPaymentList({
                       Hoàn tác
                     </Button>
                   ) : null}
-                </Space>
+                </div>
               </AdminOnly>
             </div>
           );
@@ -294,6 +279,8 @@ export function CollectionPaymentList({
 
       <AdminOnly>
         <Modal
+          centered
+          className="debt-dialog"
           title={activeItem ? `Xác nhận ${activeItem.participantName} đã đóng` : "Xác nhận đủ đóng"}
           open={Boolean(activeItem)}
           onCancel={() => setActiveItem(null)}
@@ -303,7 +290,8 @@ export function CollectionPaymentList({
           {activeItem ? (
             <Space direction="vertical" size={14} style={{ width: "100%" }}>
               <p className="muted" style={{ margin: 0 }}>
-                Mặc định là thời điểm mở popup, có thể chọn lại ngày giờ trước khi xác nhận.
+                Số tiền còn thiếu{" "}
+                <strong>{formatVnd(activeItem.amountDue - activeItem.amountPaid)}</strong>
               </p>
               <div>
                 <label>Ngày đóng</label>

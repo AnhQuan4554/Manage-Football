@@ -1,7 +1,5 @@
--- PROPOSAL ONLY. Do not execute without the user's explicit approval.
--- Target: ysosiwdwmwyqnhkgsjnh (configured in .env.local).
--- After approval, create a migration with `supabase migration new match_goal_scorers`
--- and copy this SQL into it. No historical scorer data is inferred or backfilled.
+-- Applied manually on 2026-12-26 to ysosiwdwmwyqnhkgsjnh. Do not re-run there.
+-- For a new database, review and obtain approval before executing. No backfill.
 begin;
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';

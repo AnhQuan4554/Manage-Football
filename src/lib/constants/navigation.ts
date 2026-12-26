@@ -1,5 +1,6 @@
 import {
   BarChartOutlined,
+  CoffeeOutlined,
   CalendarOutlined,
   HomeOutlined,
   HistoryOutlined,
@@ -27,6 +28,7 @@ export const moreLinks = [
 
 export const statisticsLinks = [
   { href: "/statistics", label: "Tài chính", icon: WalletOutlined },
+  { href: "/statistics/expenses", label: "Khoản khác", icon: CoffeeOutlined },
   { href: "/statistics/matches", label: "Trận đấu", icon: TrophyOutlined },
   { href: "/statistics/opponents", label: "Lịch sử đối đầu", icon: HistoryOutlined },
 ];

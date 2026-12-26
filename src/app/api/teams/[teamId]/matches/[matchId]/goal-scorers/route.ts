@@ -35,7 +35,11 @@ export async function PUT(request: Request, { params }: Context) {
     return jsonResponse(fail("INVALID_JSON", "Dữ liệu gửi lên không hợp lệ."), 400);
   }
   const result = await saveMatchGoalScorers(teamId, matchId, body);
-  if (result.success) revalidatePath(`/matches/${matchId}`);
+  if (result.success) {
+    revalidatePath(`/matches/${matchId}`);
+    revalidatePath("/statistics");
+    revalidatePath("/statistics/matches");
+  }
   return jsonResponse(
     result,
     result.success ? 200 : result.error === "SCORERS_NOT_READY" ? 503 : 400,

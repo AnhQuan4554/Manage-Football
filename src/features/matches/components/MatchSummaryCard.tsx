@@ -11,6 +11,7 @@ import {
 } from "@ant-design/icons";
 import type { Match } from "@/features/matches/types";
 import { formatVnd } from "@/lib/utils/format";
+import { matchOutcome } from "@/features/statistics/utils/form";
 
 const statusMap: Record<Match["status"], { label: string; className: string }> = {
   scheduled: { label: "Sắp diễn ra", className: "match-card-status--scheduled" },
@@ -41,7 +42,10 @@ export function MatchSummaryCard({ match }: { match: Match }) {
   const detailHref = `/matches/${match.id}`;
 
   return (
-    <article className="surface match-card">
+    <article
+      className="surface match-card"
+      data-result={isCompleted ? matchOutcome(match) : undefined}
+    >
       <Link
         className="match-card-overlay-link"
         href={detailHref}

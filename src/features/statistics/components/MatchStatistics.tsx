@@ -8,8 +8,18 @@ import {
   type PlayedMatch,
 } from "@/features/statistics/utils/form";
 import { formatDateShort } from "@/lib/utils/format";
+import { ScorerTable } from "@/features/statistics/components/ScorerTable";
+import type { RecentMatch } from "@/features/statistics/utils/recentGoals";
 
-export function MatchStatistics({ matches, today }: { matches: PlayedMatch[]; today: string }) {
+export function MatchStatistics({
+  matches,
+  today,
+  recent = [],
+}: {
+  matches: PlayedMatch[];
+  today: string;
+  recent?: RecentMatch[] | null;
+}) {
   const { weeks, counts } = weeklyForm(matches, today);
   const total = counts.win + counts.draw + counts.loss;
 
@@ -17,7 +27,7 @@ export function MatchStatistics({ matches, today }: { matches: PlayedMatch[]; to
     <>
       <section className="surface-card form-dashboard">
         <div className="form-heading">
-          <h2>Phong độ 8 tuần gần đây</h2>
+          <h2>Phong độ 5 tuần gần đây</h2>
           <span>{total} trận đã đá</span>
         </div>
         <div className="form-totals">
@@ -62,6 +72,7 @@ export function MatchStatistics({ matches, today }: { matches: PlayedMatch[]; to
           ))}
         </div>
       </section>
+      <ScorerTable matches={recent} />
       <section className="match-history">
         <div className="form-heading">
           <h2>Trận đã đá</h2>

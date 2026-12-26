@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Select } from "antd";
+import { DownOutlined } from "@ant-design/icons";
 import { MoneyInput } from "@/components/common/MoneyInput";
 import type { MemberType } from "@/features/members/types";
 import { normalizeMoneyInput } from "@/lib/utils/format";
@@ -20,17 +22,19 @@ export function MemberPricingFields({
   return (
     <div className="member-pricing-fields">
       <label htmlFor="memberType">Loại thành viên</label>
-      <select
+      <input type="hidden" name="memberType" value={type} />
+      <Select<MemberType>
         id="memberType"
-        name="memberType"
-        className="field"
+        className="member-type-select"
+        suffixIcon={<DownOutlined />}
         value={type}
-        onChange={(event) => setType(event.target.value as MemberType)}
+        onChange={setType}
         disabled={disabled}
-      >
-        <option value="normal">Thành viên thường</option>
-        <option value="student">Sinh viên</option>
-      </select>
+        options={[
+          { value: "normal", label: "Thành viên thường" },
+          { value: "student", label: "Sinh viên" },
+        ]}
+      />
       {type === "student" ? (
         <>
           <label htmlFor="fixedMatchFee">Mức đóng cố định mỗi trận (đ)</label>

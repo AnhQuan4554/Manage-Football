@@ -518,16 +518,30 @@ strong {
   padding: 18px;
 }
 
-.member-debt-head {
-  align-items: flex-start;
-  justify-content: flex-end;
-  padding-bottom: 2px;
+.section-header.member-debt-head,
+.section-header.expense-heading {
+  align-items: center;
+  justify-content: space-between;
+}
+.section-header.member-debt-head h2,
+.section-header.expense-heading h2 {
+  text-transform: none;
+  line-height: 1.25;
+}
+.debt-expand {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.member-debt-row[open] .debt-expand,
+.confirmed-month details[open] .anticon {
+  transform: rotate(180deg);
 }
 
 .member-debt-month-picker {
   position: relative;
   display: grid;
-  min-width: 170px;
+  width: min(52%, 176px);
   gap: 7px;
   color: var(--muted);
   font-size: 12px;
@@ -590,7 +604,7 @@ strong {
 
 .member-debt-row summary {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto 232px;
   gap: 12px;
   align-items: center;
   min-height: 74px;
@@ -618,6 +632,7 @@ strong {
 
 .member-debt-person-copy {
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .member-debt-person strong,
@@ -630,6 +645,12 @@ strong {
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.member-debt-person strong,
+.member-debt-detail-match strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .member-debt-person small,
@@ -715,7 +736,7 @@ strong {
 
 .member-debt-detail {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) 104px 112px auto;
+  grid-template-columns: minmax(120px, 1fr) minmax(104px, auto) minmax(112px, auto) auto;
   gap: 10px;
   align-items: center;
   min-height: 58px;
@@ -815,7 +836,7 @@ strong {
 
 .member-debt-confirm-list {
   display: grid;
-  max-height: min(42vh, 360px);
+  max-height: clamp(108px, 100dvh - 392px, 360px);
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -823,48 +844,37 @@ strong {
   list-style: none;
 }
 
-.member-debt-confirm-list li {
-  display: flex;
+.confirmed-month {
   min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg);
 }
-
-.member-debt-confirm-list li > span {
-  min-width: 0;
+.confirmed-month summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 12px;
+  list-style: none;
 }
-
-.member-debt-confirm-list li strong,
-.member-debt-confirm-list li small {
-  display: block;
+.confirmed-month summary::-webkit-details-marker {
+  display: none;
 }
-
-.member-debt-confirm-list li > span strong {
-  overflow: hidden;
-  color: var(--navy);
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.member-debt-confirm-list li small {
-  margin-top: 2px;
+.confirmed-month summary .anticon {
+  font-size: 12px;
   color: var(--muted);
+}
+.confirmed-month details > div {
+  margin: 0 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.confirmed-month small {
   font-size: 12px;
 }
-
-.member-debt-confirm-list li > strong {
-  flex: 0 0 auto;
-  color: var(--danger);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 .member-debt-confirm-actions {
   display: flex;
   justify-content: flex-end;
@@ -1034,6 +1044,117 @@ strong {
   color: var(--danger);
 }
 
+.collection-payment-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.collection-payment-toolbar,
+.payment-person,
+.payment-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.collection-payment-toolbar {
+  justify-content: space-between;
+}
+.collection-payment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  gap: 6px 12px;
+}
+.collection-payment-row[data-manage] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.collection-payment-row > .ant-checkbox-wrapper {
+  grid-row: 1 / 3;
+}
+.payment-person {
+  overflow-wrap: anywhere;
+}
+.payment-person .ant-tag {
+  margin: 0;
+}
+.payment-amounts {
+  gap: 4px 16px;
+  grid-row: 2;
+  font-size: 13px;
+  color: var(--muted);
+}
+.payment-amounts b {
+  color: var(--navy);
+  white-space: nowrap;
+  font-weight: 500;
+}
+.payment-amounts small {
+  font-size: 12px;
+  flex-basis: 100%;
+}
+.payment-actions {
+  grid-area: 1 / 3 / 3 / 4;
+}
+.payment-actions:empty {
+  display: none;
+}
+@media (max-width: 640px), (min-width: 821px) and (max-width: 940px) {
+  .collection-payment-row {
+    padding: 12px;
+    gap: 10px;
+  }
+  .collection-payment-row[data-manage] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .collection-payment-row > .ant-checkbox-wrapper {
+    grid-row: 1;
+  }
+  .payment-person {
+    gap: 4px 8px;
+  }
+  .payment-amounts {
+    grid-column: 1/-1;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  .payment-amounts span {
+    display: grid;
+    gap: 2px;
+  }
+  .payment-amounts strong {
+    flex-basis: 100%;
+    font-size: 13px;
+  }
+  .payment-amounts span:nth-child(2) {
+    text-align: right;
+  }
+  .payment-amounts b {
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .payment-actions {
+    grid-area: auto / 1 / auto / -1;
+  }
+  .payment-actions .ant-btn {
+    width: 100%;
+    min-height: 38px;
+  }
+  .collection-payment-toolbar .ant-checkbox-wrapper {
+    font-size: 13px;
+  }
+  .collection-payment-toolbar .ant-btn {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .collection-payment-toolbar {
+    gap: 8px 4px;
+  }
+}
 .match-payments-collapse {
   display: grid;
   gap: 10px;
@@ -2131,7 +2252,34 @@ strong {
   min-height: 48px;
   margin: 6px 0 14px;
   border-radius: 12px;
-  box-shadow: 0 2px 7px rgba(21, 25, 39, 0.08);
+  box-shadow: none;
+  border: 1px solid var(--line);
+  padding-inline: 14px;
+}
+
+.member-form-card .field:focus {
+  outline: 3px solid var(--pink-soft);
+  border-color: var(--pink);
+}
+
+.member-form-card .member-type-select {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  margin: 6px 0 14px;
+}
+
+.member-form-card .member-type-select .ant-select-selector {
+  border-color: var(--line);
+  border-radius: 12px;
+  padding-inline: 14px 42px;
+  font-size: 16px;
+  color: var(--navy);
+}
+
+.member-form-card .member-type-select .ant-select-arrow {
+  inset-inline-end: 16px;
+  color: var(--muted);
 }
 
 .member-form-grid {
@@ -2141,6 +2289,9 @@ strong {
 }
 
 .member-form-card .ant-btn-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 50px;
   margin-top: 2px;
   border-radius: 12px;
@@ -2200,8 +2351,8 @@ strong {
   }
 
   .member-form-grid {
-    grid-template-columns: 1fr;
-    gap: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(80px, 28%);
+    gap: 10px;
   }
 
   .member-detail-hero h1 {
@@ -2232,7 +2383,7 @@ strong {
 
 .match-participant-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 8px;
 }
 
@@ -2264,23 +2415,35 @@ strong {
   gap: 2px;
 }
 
+.match-participant-option strong,
+.match-participant-option small {
+  overflow-wrap: anywhere;
+}
 .match-participant-option strong {
-  overflow: hidden;
   color: var(--navy);
   font-size: 14px;
   font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
 .match-participant-option small {
-  overflow: hidden;
   color: var(--muted);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
+@media (min-width: 1180px) {
+  .match-form-shell.expense-form {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-rows: repeat(5, max-content) 1fr;
+    align-items: start;
+  }
+  .expense-form > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .expense-form > .participant-fields {
+    grid-column: 2;
+    grid-row: 1 / 7;
+  }
+}
 .action-loading-stack {
   display: inline-grid;
   gap: 8px;
@@ -3358,10 +3521,6 @@ strong {
     grid-template-columns: 1fr;
   }
 
-  .member-debt-head {
-    grid-template-columns: 1fr;
-  }
-
   .member-debt-row summary {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px;
@@ -3379,15 +3538,8 @@ strong {
     align-self: center;
     justify-self: end;
   }
-
-  .member-debt-month-picker {
-    width: 100%;
-  }
-
-  .member-debt-stats {
-    grid-template-columns: 1fr;
-  }
-
+}
+@media (max-width: 720px), (min-width: 821px) and (max-width: 1000px) {
   .member-debt-detail {
     position: relative;
     grid-template-columns: 1fr 1fr;
@@ -3452,7 +3604,8 @@ strong {
   .member-debt-row-loading {
     padding-left: 14px;
   }
-
+}
+@media (max-width: 720px) {
   .match-detail-hero {
     gap: 16px;
     padding: 18px 16px 20px;
@@ -4014,7 +4167,11 @@ strong {
   .bottom-nav .statistics-trigger.active {
     color: var(--pink);
   }
-
+}
+.statistics-tabs .tab-short {
+  display: none;
+}
+@media (max-width: 1000px) {
   .statistics-tabs {
     justify-self: stretch;
   }
@@ -4106,7 +4263,7 @@ strong {
 }
 
 .form-weeks {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .form-week {
@@ -4169,10 +4326,14 @@ strong {
   font-size: 12px;
 }
 
-@media (max-width: 1010px) {
-  .form-weeks {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.match-card[data-result] .match-card-date {
+  background: var(--result-bg);
+  background: color-mix(in srgb, var(--result-ink) 12%, var(--result-bg));
+  color: color-mix(in srgb, var(--result-ink) 76%, var(--navy));
+}
+
+.match-card[data-result] .match-card-score i {
+  color: inherit;
 }
 
 @media (max-width: 640px) {
@@ -4241,11 +4402,537 @@ strong {
 }
 
 @media (max-width: 720px) {
-  .member-debt-row summary:not(:has(.member-debt-pay-all)) .member-debt-person {
-    grid-column: 1 / -1;
+  .member-debt-row .debt-actions {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 
+.debt-actions,
+.expense-heading,
+.expense-preview > div,
+.debt-total,
+.confirmed-month details > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.debt-actions {
+  justify-content: flex-end;
+}
+
+.debt-actions .personal-trigger {
+  min-height: 36px;
+  border-radius: 10px;
+  color: var(--pink);
+  border-color: var(--line);
+  font-size: 13px;
+}
+
+.personal-stats,
+.expense-preview,
+.recent-player-games,
+.expense-row > span:not(.anticon) {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.debt-dialog .ant-modal-title,
+.scorers-modal .ant-modal-title {
+  padding-right: 28px;
+  overflow-wrap: anywhere;
+}
+.debt-dialog .ant-modal-body {
+  overflow-wrap: anywhere;
+}
+.personal-stats {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 126px);
+  padding: 6px 0;
+  overflow-y: auto;
+}
+.personal-report {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: inherit;
+  overflow-y: auto;
+}
+.personal-report > *,
+.personal-stats > .ant-btn {
+  flex: none;
+}
+
+@media (max-height: 680px) and (max-width: 560px) {
+  .debt-dialog .personal-stats {
+    gap: 7px;
+  }
+  .personal-stats .recent-player-games {
+    gap: 6px;
+  }
+  .debt-dialog .personal-debt-table tr {
+    padding-block: 6px;
+    gap: 2px;
+  }
+}
+.personal-stats .stats-table-scroll {
+  flex: 0 1 auto;
+  min-height: 108px;
+}
+
+@media (max-height: 560px) {
+  .personal-report .stats-table-scroll {
+    max-height: none;
+    overflow: visible;
+    flex: none;
+    min-height: auto;
+  }
+  .debt-dialog .ant-modal-content {
+    padding: 16px;
+  }
+  .member-debt-confirm {
+    gap: 10px;
+  }
+  .member-debt-confirm-list {
+    max-height: clamp(84px, 100dvh - 320px, 200px);
+  }
+  .debt-datetime input {
+    margin: 0;
+  }
+  .debt-dialog .personal-stats {
+    gap: 8px;
+    max-height: calc(100dvh - 104px);
+  }
+}
+@media (max-height: 500px) and (min-width: 550px) {
+  .member-debt-confirm {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 10px 14px;
+  }
+  .member-debt-confirm > p {
+    grid-column: 1/-1;
+  }
+  .member-debt-confirm-list {
+    grid-row: 2 / span 3;
+    align-content: start;
+    max-height: clamp(150px, 100dvh - 144px, 270px);
+  }
+  .member-debt-confirm > :is(.debt-total, .debt-datetime, .member-debt-confirm-actions) {
+    grid-column: 2;
+  }
+  .member-debt-confirm .debt-total {
+    padding: 10px;
+    font-size: 13px;
+  }
+  .member-debt-confirm .debt-datetime {
+    font-size: 13px;
+  }
+  .member-debt-confirm .debt-datetime input {
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  .confirmed-month summary {
+    font-size: 13px;
+    gap: 4px;
+    padding: 10px 8px;
+  }
+}
+.debt-category {
+  display: none;
+}
+.debt-total,
+.expense-preview > div {
+  flex-wrap: wrap;
+}
+@media (max-width: 820px) {
+  .match-form-shell .field,
+  .member-form-card .field,
+  .debt-dialog .field,
+  .scorers-modal .ant-select-selection-search-input {
+    font-size: 16px;
+  }
+}
+.expense-form textarea.field {
+  padding-block: 10px;
+  resize: vertical;
+}
+.expense-form .match-form-grid > div {
+  min-width: 0;
+}
+.expense-form .match-form-grid small {
+  display: block;
+  margin-top: 4px;
+}
+.scorers-modal .ant-modal-body {
+  max-height: calc(100dvh - 176px);
+  overflow-y: auto;
+}
+.recent-player-games,
+.personal-stats h3 {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.recent-player-games li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.recent-player-games time,
+.missed-match,
+.expense-preview small,
+.expense-row small,
+.stats-table th small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.debt-total {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--pink-soft);
+}
+
+.debt-total strong,
+.expense-preview strong,
+.stats-table td:last-child {
+  font-weight: 700;
+  color: var(--pink);
+  white-space: nowrap;
+}
+
+.confirmed-month small:first-child,
+.expense-preview p,
+.expense-row strong {
+  overflow-wrap: anywhere;
+}
+
+.confirmed-month small:last-child {
+  white-space: nowrap;
+}
+
+.stats-table-scroll {
+  max-width: 100%;
+  min-width: 0;
+  max-height: 45dvh;
+  overflow: auto;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: right;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table th,
+.stats-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.stats-table th {
+  font-weight: 500;
+  background: var(--surface);
+}
+
+.stats-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--muted);
+  background: var(--bg);
+}
+
+.stats-table th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  max-width: 140px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stats-table thead th:first-child {
+  z-index: 2;
+}
+
+.scorer-table {
+  table-layout: fixed;
+  text-align: center;
+}
+.scorer-table th:first-child {
+  width: 23%;
+}
+.scorer-table th:last-child {
+  width: 56px;
+}
+.scorer-table th,
+.scorer-table td {
+  padding-inline: 4px;
+}
+
+.scorer-table th small {
+  display: block;
+  max-width: 108px;
+  margin-inline: auto;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-weight: 400;
+}
+
+.expense-heading {
+  flex-wrap: wrap;
+}
+
+.expense-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.expense-row:hover,
+.expense-row:focus-visible {
+  border-color: var(--pink);
+}
+
+.expense-row > span:not(.anticon) {
+  gap: 4px;
+}
+
+.expense-row > span:nth-child(2) {
+  justify-items: end;
+}
+
+.expense-row .ant-tag {
+  margin-inline-end: 0;
+}
+
+@media (max-width: 1000px) {
+  .member-debt-row summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .member-debt-row .member-debt-money {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .member-debt-card,
+  .expense-list {
+    padding: 12px;
+    gap: 12px;
+  }
+  .expense-heading h2,
+  .member-debt-head h2 {
+    font-size: 17px;
+  }
+  .expense-heading .ant-btn {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .member-debt-month-picker {
+    width: min(63%, 168px);
+  }
+  .member-debt-month-picker select {
+    padding-inline: 10px 28px;
+    font-size: 13px;
+  }
+  .member-debt-month-picker::after {
+    right: 12px;
+  }
+  .member-debt-stats {
+    grid-template-columns: 1fr;
+    gap: 0;
+    background: var(--bg);
+    padding: 3px 12px;
+    border-radius: 12px;
+  }
+  .member-debt-stats .mini-money {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 0;
+    padding: 9px 0;
+  }
+  .member-debt-stats .mini-money + .mini-money {
+    border-top: 1px solid var(--line);
+  }
+  .member-debt-stats .mini-money strong {
+    margin: 0;
+  }
+  .member-debt-stats .mini-money:nth-child(2) strong {
+    color: var(--success);
+  }
+  .member-debt-row .member-debt-person {
+    grid-column: 1/-1;
+  }
+  .member-debt-row .debt-actions {
+    grid-column: 1/-1;
+    grid-row: 3;
+    flex-direction: row;
+  }
+  .debt-actions .ant-btn {
+    flex: auto;
+    min-height: 38px;
+    padding-inline: 6px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .member-debt-person strong,
+  .member-debt-detail-match strong {
+    font-size: 14px;
+  }
+  .member-debt-money > span {
+    padding: 6px 8px;
+  }
+  .member-debt-money strong,
+  .member-debt-detail strong {
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .debt-dialog .ant-modal-content,
+  .scorers-modal .ant-modal-content {
+    padding: 16px;
+  }
+  .debt-dialog .ant-modal-title {
+    font-size: 16px;
+  }
+  .member-debt-confirm,
+  .personal-stats {
+    gap: 10px;
+  }
+  .confirmed-month summary {
+    font-size: 13px;
+    padding: 12px 8px;
+    gap: 6px;
+  }
+  .personal-debt-table {
+    display: block;
+  }
+  .personal-debt-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .personal-debt-table tbody {
+    display: block;
+  }
+  .personal-debt-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .personal-debt-table tbody th:first-child,
+  .personal-debt-table td {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: none;
+  }
+  .personal-debt-table td:first-of-type {
+    text-align: left;
+  }
+  .personal-debt-table td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .personal-debt-table tbody td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .personal-debt-table .debt-category {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .personal-stats .ant-btn {
+    min-height: 40px;
+  }
+  .statistics-tabs .tab-full {
+    display: none;
+  }
+  .statistics-tabs .tab-short {
+    display: inline;
+  }
+  .statistics-tabs a {
+    padding-inline: 0;
+    white-space: nowrap;
+  }
+  .statistics-tabs a .anticon {
+    font-size: 16px;
+  }
+
+  .expense-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 12px;
+  }
+  .expense-row > span:nth-child(2) {
+    grid-column: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .expense-row > .anticon {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .stats-table {
+    font-size: 13px;
+  }
+}
+@media (max-width: 640px), (min-width: 821px) and (max-width: 960px) {
+  .scorer-table th,
+  .scorer-table td {
+    padding-inline: 1px;
+    font-size: 12px;
+  }
+  .scorer-table th:last-child {
+    width: 34px;
+  }
+  .scorer-table thead small {
+    display: none;
+  }
+  .form-week strong {
+    font-size: clamp(13px, 3.9vw, 17px);
+  }
+}
+@media (max-width: 360px) {
+  .scorer-table th:first-child {
+    width: 21%;
+  }
+  .statistics-tabs a:nth-child(2) {
+    flex: 1.24;
+  }
+}
 .member-regular {
   display: grid;
   gap: 4px;
@@ -4565,8 +5252,6 @@ strong {
 .goal-scorers-choices {
   display: grid;
   gap: 10px;
-  max-height: 40vh;
-  overflow-y: auto;
 }
 .goal-scorer-choice {
   display: flex;
