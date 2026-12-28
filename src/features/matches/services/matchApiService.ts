@@ -1,3 +1,13 @@
+import { calculateMatchCharges, type SplitPerson } from "@/features/matches/utils/split";
+import {
+  validateMatchGuests,
+  normalizeMatchGuests,
+  type MatchGuestInput,
+} from "@/features/matches/guestTypes";
+import {
+  readMembersCompatible,
+  pricingColumns,
+} from "@/features/members/services/memberPricingStorage";
 import { createClient } from "@/lib/supabase/server";
 import { fail, ok, type AppResponse } from "@/lib/response";
 
@@ -77,7 +87,7 @@ type DbCollection = {
   updated_at: string;
 };
 
-type DbCollectionItem = {
+export type DbCollectionItem = {
   id: string;
   collection_id: string;
   membership_id: string | null;
@@ -89,6 +99,7 @@ type DbCollectionItem = {
   chargeable: boolean;
   note: string | null;
   paid_at: string | null;
+  fully_paid_at: string | null;
   paid_by: string | null;
   payment_note: string | null;
   created_at: string;
@@ -104,6 +115,9 @@ type DbTeamMember = {
   jersey_number: number | null;
   nickname: string | null;
   status: "pending" | "active" | "inactive" | "removed";
+  is_regular: boolean;
+  member_type?: "normal" | "student";
+  fixed_match_fee?: number | string | null;
   joined_at: string;
   created_at: string;
   updated_at: string;
@@ -141,6 +155,7 @@ export type MatchApiInput = {
   note?: string | null;
   status?: DbMatch["status"];
   participantMemberIds?: string[];
+  guests?: MatchGuestInput[];
 };
 
 export type MatchApiUpdateInput = Partial<MatchApiInput> & {
@@ -164,6 +179,7 @@ export type CollectionItemPaymentInput = {
 export type BulkCollectionItemPaymentInput = {
   action: "mark_paid";
   itemIds: string[];
+  expectedMissing?: Record<string, number>;
   paidAt: string;
   paymentNote?: string | null;
 };
@@ -209,6 +225,7 @@ export type MatchDetailResponse = {
       chargeable: boolean;
       note: string | null;
       paidAt: string | null;
+      fullyPaidAt: string | null;
       paidBy: string | null;
       paymentNote: string | null;
     }[];
@@ -220,8 +237,8 @@ const matchSelect =
   "id, team_id, opponent_name, opponent_phone, home_score, away_score, match_date_time, venue_name, address, pitch_cost, opponent_contribution, note, status, cancelled_reason, published_at, completed_at, created_by, updated_by, created_at, updated_at";
 const collectionSelect =
   "id, team_id, match_id, type, title, total_amount, status, rounding_step, note, due_date, closed_at, created_by, created_at, updated_at";
-const collectionItemSelect =
-  "id, collection_id, membership_id, guest_id, participant_name, amount_due, amount_paid, status, chargeable, note, paid_at, paid_by, payment_note, created_at, updated_at";
+export const collectionItemSelect =
+  "id, collection_id, membership_id, guest_id, participant_name, amount_due, amount_paid, status, chargeable, note, paid_at, fully_paid_at, paid_by, payment_note, created_at, updated_at";
 
 function asNumber(value: number | string | null | undefined) {
   return Number(value ?? 0);
@@ -281,7 +298,7 @@ function normalizeCollection(row: DbCollection) {
   };
 }
 
-function normalizeCollectionItem(row: DbCollectionItem) {
+export function normalizeCollectionItem(row: DbCollectionItem) {
   return {
     id: row.id,
     membershipId: row.membership_id,
@@ -293,6 +310,7 @@ function normalizeCollectionItem(row: DbCollectionItem) {
     chargeable: row.chargeable,
     note: row.note,
     paidAt: row.paid_at,
+    fullyPaidAt: row.fully_paid_at,
     paidBy: row.paid_by,
     paymentNote: row.payment_note,
   };
@@ -371,18 +389,31 @@ function isMissingOpponentSchemaError(error: { message?: string; code?: string }
 }
 
 function isValidDateTime(value: string) {
-  return !Number.isNaN(Date.parse(value));
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
-function computeSplitShares(totalAmount: number, count: number, roundingStep = defaultSplitStep) {
-  if (count <= 0) {
-    return [];
+function validateMatchFields(input: MatchApiUpdateInput) {
+  for (const field of ["opponentName", "venueName"] as const) {
+    if (input[field] !== undefined && typeof input[field] !== "string")
+      return `${field} must be a string`;
   }
-
-  const step = Math.max(1, Math.trunc(roundingStep));
-  const perHead = Math.max(0, Math.ceil(totalAmount / count / step) * step);
-
-  return Array.from({ length: count }, () => perHead);
+  for (const field of ["opponentPhone", "address", "note", "cancelledReason"] as const) {
+    if (input[field] !== undefined && input[field] !== null && typeof input[field] !== "string")
+      return `${field} must be a string or null`;
+  }
+  for (const field of ["pitchCost", "opponentContribution"] as const) {
+    const value = input[field];
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value > 999999999999))
+      return `${field} must be a non-negative whole VND amount`;
+  }
+  if (
+    input.status !== undefined &&
+    !["draft", "open", "lineup_ready", "completed", "cancelled"].includes(input.status)
+  )
+    return "status is invalid";
+  if (input.recalculateSplit !== undefined && typeof input.recalculateSplit !== "boolean")
+    return "recalculateSplit must be a boolean";
+  return null;
 }
 
 function computeCollectionItemStatus(
@@ -391,27 +422,35 @@ function computeCollectionItemStatus(
   previousStatus?: DbCollectionItem["status"],
 ): DbCollectionItem["status"] {
   if (previousStatus === "waived") return "waived";
+  if (amountDue === 0 && amountPaid === 0) return "paid";
   if (amountPaid <= 0) return "unpaid";
   if (amountPaid < amountDue) return "partial";
   if (amountPaid === amountDue) return "paid";
   return "overpaid";
 }
 
-async function loadTeamMembers(supabase: Awaited<ReturnType<typeof createClient>>, teamId: string) {
-  const { data, error } = await supabase
-    .from("team_members")
-    .select(
-      "id, team_id, user_id, full_name, role, jersey_number, nickname, status, joined_at, created_at, updated_at",
-    )
-    .eq("team_id", teamId)
-    .eq("status", "active")
-    .order("joined_at", { ascending: true });
+async function loadTeamMembers(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  teamId: string,
+  activeOnly = true,
+) {
+  const legacySelect =
+    "id, team_id, user_id, full_name, role, jersey_number, nickname, status, is_regular, joined_at, created_at, updated_at";
+  const { data, error } = await readMembersCompatible((includePricing) => {
+    let query = supabase
+      .from("team_members")
+      .select((includePricing ? `${legacySelect}, ${pricingColumns}` : legacySelect) as string)
+      .eq("team_id", teamId)
+      .order("joined_at", { ascending: true });
+    if (activeOnly) query = query.eq("status", "active");
+    return query;
+  });
 
   if (error) {
     return { error };
   }
 
-  const members = (data ?? []) as DbTeamMember[];
+  const members = (data ?? []) as unknown as DbTeamMember[];
   const userIds = members.map((member) => member.user_id).filter((id): id is string => Boolean(id));
 
   const profilesMap = new Map<string, ReturnType<typeof normalizeProfile>>();
@@ -458,19 +497,20 @@ function getMemberParticipantName(
   return member.profile?.fullName ?? member.full_name ?? member.nickname ?? "Th\u00e0nh vi\u00ean";
 }
 
+type ParticipantMember = DbTeamMember & { profile?: ReturnType<typeof normalizeProfile> };
+
 async function syncMatchParticipants(
   supabase: Awaited<ReturnType<typeof createClient>>,
   teamId: string,
   matchId: string,
   memberIds: string[],
+  availableMembers?: ParticipantMember[],
 ) {
   const selectedMemberIds = normalizeMemberIds(memberIds);
 
-  if (!selectedMemberIds.length) {
-    return { data: [] as string[] };
-  }
-
-  const membersResult = await loadTeamMembers(supabase, teamId);
+  const membersResult = availableMembers
+    ? { data: availableMembers }
+    : await loadTeamMembers(supabase, teamId);
   if ("error" in membersResult && membersResult.error) {
     return { error: membersResult.error };
   }
@@ -497,9 +537,11 @@ async function syncMatchParticipants(
     chargeable: true,
   }));
 
-  const { error: upsertError } = await supabase
-    .from("match_participants")
-    .upsert(upsertPayload, { onConflict: "match_id,membership_id" });
+  const { error: upsertError } = upsertPayload.length
+    ? await supabase
+        .from("match_participants")
+        .upsert(upsertPayload, { onConflict: "match_id,membership_id" })
+    : { error: null };
 
   if (upsertError) {
     return { error: upsertError };
@@ -536,6 +578,109 @@ async function syncMatchParticipants(
   return { data: selectedMemberIds };
 }
 
+async function loadMatchParticipants(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  matchId: string,
+) {
+  return await supabase
+    .from("match_participants")
+    .select(
+      "id, match_id, membership_id, guest_id, participant_name, response, chargeable, note, created_at, updated_at",
+    )
+    .eq("match_id", matchId)
+    .order("created_at", { ascending: true });
+}
+
+async function syncMatchGuests(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  teamId: string,
+  matchId: string,
+  guests: MatchGuestInput[],
+  existing: DbMatchParticipant[],
+  existingGuestIds: Set<string>,
+) {
+  const selectedIds = new Set<string>();
+  for (const guest of guests) {
+    let guestId = guest.id;
+    if (!guestId || !existingGuestIds.has(guestId)) {
+      const result = await supabase
+        .from("guest_players")
+        .insert({ ...(guestId ? { id: guestId } : {}), team_id: teamId, name: guest.name.trim() })
+        .select("id")
+        .single();
+      if (result.error || !result.data)
+        return { error: result.error ?? new Error("Không thể tạo khách tham gia") };
+      guestId = result.data.id as string;
+      existingGuestIds.add(guestId);
+    }
+    selectedIds.add(guestId);
+    const result = await supabase.from("match_participants").upsert(
+      {
+        match_id: matchId,
+        membership_id: null,
+        guest_id: guestId,
+        participant_name: guest.name.trim(),
+        response: "going",
+        chargeable: true,
+      },
+      { onConflict: "match_id,guest_id" },
+    );
+    if (result.error) return { error: result.error };
+  }
+  const removed = existing
+    .filter((person) => person.guest_id && !selectedIds.has(person.guest_id))
+    .map((person) => person.id);
+  if (removed.length) {
+    const result = await supabase
+      .from("match_participants")
+      .update({ response: "not_going", chargeable: false })
+      .eq("match_id", matchId)
+      .in("id", removed);
+    if (result.error) return { error: result.error };
+  }
+  return { data: [...selectedIds] };
+}
+
+async function validateMatchGuestReferences(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  teamId: string,
+  guests: MatchGuestInput[],
+  matchId?: string,
+) {
+  const ids = guests.flatMap((guest) => (guest.id ? [guest.id] : []));
+  if (!ids.length) return { data: new Set<string>() };
+  const records = await supabase.from("guest_players").select("id, team_id").in("id", ids);
+  if (records.error) return { error: records.error };
+  if ((records.data ?? []).some((guest) => guest.team_id !== teamId)) {
+    return { error: new Error("Khách không thuộc đội này") };
+  }
+  const links = await supabase
+    .from("match_participants")
+    .select("match_id, guest_id")
+    .in("guest_id", ids);
+  if (links.error) return { error: links.error };
+  if ((links.data ?? []).some((person) => person.match_id !== matchId)) {
+    return {
+      error: new Error(
+        "Khách đã được lưu trong trận khác. Vui lòng tải lại để kiểm tra trận đã lưu.",
+      ),
+    };
+  }
+  // A stable client ID can safely resume a guest insert interrupted before its
+  // participant row was saved. Existing guests from another team/match are rejected.
+  return { data: new Set<string>((records.data ?? []).map((guest) => guest.id)) };
+}
+
+function memberSplitPerson(member: DbTeamMember): SplitPerson {
+  if (member.member_type === "student" && member.fixed_match_fee == null) {
+    throw new Error("Sinh viên chưa có mức đóng cố định. Vui lòng cập nhật thành viên trước.");
+  }
+  return {
+    id: member.id,
+    fixedFee: member.member_type === "student" ? Number(member.fixed_match_fee) : null,
+  };
+}
+
 export async function listTeamMatches(
   teamId: string,
 ): Promise<AppResponse<ReturnType<typeof normalizeMatch>[]>> {
@@ -558,6 +703,10 @@ export async function createTeamMatch(
   teamId: string,
   input: MatchApiInput,
 ): Promise<AppResponse<ReturnType<typeof normalizeMatch>>> {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    return fail("INVALID_INPUT", "Dữ liệu trận không hợp lệ");
+  const validationError = validateMatchFields(input);
+  if (validationError) return fail("INVALID_INPUT", validationError);
   if (!input.opponentName?.trim()) return fail("opponentName is required");
   if (!input.matchDateTime || !isValidDateTime(input.matchDateTime))
     return fail("matchDateTime is invalid");
@@ -574,7 +723,41 @@ export async function createTeamMatch(
   )
     return fail("opponentContribution must be a non-negative number");
 
+  if (
+    input.participantMemberIds !== undefined &&
+    (!Array.isArray(input.participantMemberIds) ||
+      input.participantMemberIds.some((id) => typeof id !== "string" || !id.trim()))
+  ) {
+    return fail("participantMemberIds must be an array of member IDs");
+  }
+
+  if (input.guests !== undefined) {
+    const guestError = validateMatchGuests(input.guests);
+    if (guestError) return fail("INVALID_GUESTS", guestError);
+  }
+
   const supabase = await createClient();
+  const guests = normalizeMatchGuests(input.guests ?? []);
+  const guestReferences = await validateMatchGuestReferences(supabase, teamId, guests);
+  if (guestReferences.error) return fail("INVALID_GUESTS", guestReferences.error.message);
+  // Validate the roster before creating the opponent or match. An explicit [] is intentional.
+  const membersResult = await loadTeamMembers(supabase, teamId);
+  if (membersResult.error) {
+    return fail(membersResult.error.message, "Không thể tải thành viên tham gia");
+  }
+  const members = membersResult.data ?? [];
+  const participantMemberIds =
+    input.participantMemberIds === undefined
+      ? members.filter((member) => member.is_regular === true).map((member) => member.id)
+      : normalizeMemberIds(input.participantMemberIds);
+  const activeIds = new Set(members.map((member) => member.id));
+  if (participantMemberIds.some((id) => !activeIds.has(id))) {
+    return fail(
+      "INVALID_PARTICIPANTS",
+      "Một số thành viên không thuộc đội hoặc không còn hoạt động",
+    );
+  }
+
   const opponentResult = await upsertOpponent(
     supabase,
     teamId,
@@ -611,28 +794,12 @@ export async function createTeamMatch(
     return fail(error.message, "Không thể tạo trận");
   }
 
-  let participantMemberIds: string[];
-  if (input.participantMemberIds !== undefined) {
-    if (!Array.isArray(input.participantMemberIds)) {
-      return fail("participantMemberIds must be an array");
-    }
-    participantMemberIds = normalizeMemberIds(input.participantMemberIds);
-  } else {
-    const membersResult = await loadTeamMembers(supabase, teamId);
-    if ("error" in membersResult && membersResult.error) {
-      return fail(
-        membersResult.error.message,
-        "Không thể tạo danh sách thành viên tham gia mặc định",
-      );
-    }
-    participantMemberIds = (membersResult.data ?? []).map((member) => member.id);
-  }
-
   const participantResult = await syncMatchParticipants(
     supabase,
     teamId,
     (data as DbMatch).id,
     participantMemberIds,
+    members,
   );
 
   if ("error" in participantResult && participantResult.error) {
@@ -642,6 +809,17 @@ export async function createTeamMatch(
     );
   }
 
+  if (guests.length) {
+    const guestResult = await syncMatchGuests(
+      supabase,
+      teamId,
+      (data as DbMatch).id,
+      guests,
+      [],
+      guestReferences.data,
+    );
+    if (guestResult.error) return fail(guestResult.error.message, "Không thể lưu khách tham gia");
+  }
   return ok(normalizeMatch(data as DbMatch), "Tạo trận thành công");
 }
 
@@ -650,6 +828,10 @@ export async function updateTeamMatch(
   matchId: string,
   input: MatchApiUpdateInput,
 ): Promise<AppResponse<ReturnType<typeof normalizeMatch>>> {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    return fail("INVALID_INPUT", "Dữ liệu trận không hợp lệ");
+  const validationError = validateMatchFields(input);
+  if (validationError) return fail("INVALID_INPUT", validationError);
   const patch: Record<string, unknown> = {};
   let opponentNameChanged = false;
 
@@ -705,37 +887,157 @@ export async function updateTeamMatch(
     patch.cancelled_reason = input.cancelledReason?.trim() || null;
   }
 
+  if (
+    input.participantMemberIds !== undefined &&
+    (!Array.isArray(input.participantMemberIds) ||
+      input.participantMemberIds.some((id) => typeof id !== "string" || !id.trim()))
+  ) {
+    return fail("INVALID_PARTICIPANTS", "Danh sách thành viên không hợp lệ");
+  }
+  if (input.guests !== undefined) {
+    const guestError = validateMatchGuests(input.guests);
+    if (guestError) return fail("INVALID_GUESTS", guestError);
+  }
+  const guests = input.guests === undefined ? undefined : normalizeMatchGuests(input.guests);
   const supabase = await createClient();
-  let syncedParticipantMemberIds: string[] | undefined;
-
-  if (input.participantMemberIds !== undefined) {
-    if (!Array.isArray(input.participantMemberIds)) {
-      return fail("participantMemberIds must be an array");
+  // Check the target, roster and monetary constraints before any mutation.
+  const matchResult = await getTeamMatchRecord(supabase, teamId, matchId);
+  if (matchResult.error) return fail(matchResult.error.message, "Không thể tải trận");
+  if (!matchResult.data) return fail("NOT_FOUND", "Trận đấu không tồn tại");
+  const currentMatch = matchResult.data;
+  const shouldRecalculateSplit = Boolean(
+    input.recalculateSplit && (input.status ?? currentMatch.status) === "completed",
+  );
+  const needsRoster =
+    input.participantMemberIds !== undefined || guests !== undefined || shouldRecalculateSplit;
+  const participantsResult = needsRoster
+    ? await loadMatchParticipants(supabase, matchId)
+    : { data: [], error: null };
+  if (participantsResult.error)
+    return fail(participantsResult.error.message, "Không thể tải người tham gia");
+  const currentParticipants = (participantsResult.data ?? []) as DbMatchParticipant[];
+  const guestReferences = await validateMatchGuestReferences(
+    supabase,
+    teamId,
+    guests ?? [],
+    matchId,
+  );
+  if (guestReferences.error) return fail("INVALID_GUESTS", guestReferences.error.message);
+  const membersResult =
+    input.participantMemberIds !== undefined || shouldRecalculateSplit
+      ? await loadTeamMembers(supabase, teamId, false)
+      : { data: [] };
+  if (membersResult.error) return fail(membersResult.error.message, "Không thể tải thành viên");
+  const allMembers = membersResult.data ?? [];
+  const syncedParticipantMemberIds =
+    input.participantMemberIds === undefined
+      ? undefined
+      : normalizeMemberIds(input.participantMemberIds);
+  const preservedMemberIds = new Set(
+    currentParticipants
+      .filter((person) => person.response === "going")
+      .map((person) => person.membership_id),
+  );
+  const eligibleMembers = allMembers.filter(
+    (member) => member.status === "active" || preservedMemberIds.has(member.id),
+  );
+  if (
+    syncedParticipantMemberIds?.some((id) => !eligibleMembers.some((member) => member.id === id))
+  ) {
+    return fail(
+      "INVALID_PARTICIPANTS",
+      "Một số thành viên không thuộc đội hoặc không còn hoạt động",
+    );
+  }
+  if (syncedParticipantMemberIds !== undefined || guests !== undefined) {
+    const selectedKeys = new Set([
+      ...(syncedParticipantMemberIds ??
+        currentParticipants
+          .filter((person) => person.response === "going" && person.membership_id)
+          .map((person) => person.membership_id as string)),
+      ...(guests === undefined
+        ? currentParticipants
+            .filter((person) => person.response === "going" && person.guest_id)
+            .map((person) => person.guest_id as string)
+        : guests.flatMap((guest) => (guest.id ? [guest.id] : []))),
+    ]);
+    const collection = await supabase
+      .from("collections")
+      .select("id")
+      .eq("match_id", matchId)
+      .maybeSingle();
+    if (collection.error)
+      return fail(collection.error.message, "Không thể kiểm tra khoản thu hiện có");
+    if (collection.data) {
+      const items = await supabase
+        .from("collection_items")
+        .select("membership_id, guest_id, amount_paid")
+        .eq("collection_id", collection.data.id);
+      if (items.error) return fail(items.error.message, "Không thể kiểm tra khoản thu hiện có");
+      if (
+        (items.data ?? []).some(
+          (item) =>
+            asNumber(item.amount_paid) > 0 &&
+            !selectedKeys.has(item.membership_id ?? item.guest_id),
+        )
+      ) {
+        return fail(
+          "PAID_PARTICIPANT_REMOVED",
+          "Người bị bỏ khỏi danh sách đã có khoản thu. Vui lòng kiểm tra và xử lý khoản thu trước.",
+        );
+      }
     }
-
-    syncedParticipantMemberIds = normalizeMemberIds(input.participantMemberIds);
-    if (input.recalculateSplit && !syncedParticipantMemberIds.length) {
-      return fail(
-        "participantMemberIds is required",
-        "Ch\u1ecdn \u00edt nh\u1ea5t m\u1ed9t th\u00e0nh vi\u00ean tham gia \u0111\u1ec3 chia ti\u1ec1n",
-      );
+  }
+  if (shouldRecalculateSplit) {
+    const selectedIds =
+      syncedParticipantMemberIds ??
+      currentParticipants
+        .filter(
+          (person) => person.response === "going" && person.chargeable && person.membership_id,
+        )
+        .map((person) => person.membership_id as string);
+    const selectedGuests =
+      guests ??
+      currentParticipants
+        .filter((person) => person.response === "going" && person.chargeable && person.guest_id)
+        .map((person) => ({ id: person.guest_id as string, name: person.participant_name }));
+    try {
+      const people = selectedIds.map((id) => {
+        const member = allMembers.find((item) => item.id === id);
+        if (!member) throw new Error("Không tìm thấy thành viên trong đội");
+        return memberSplitPerson(member);
+      });
+      calculateMatchCharges(input.pitchCost ?? asNumber(currentMatch.pitch_cost), [
+        ...people,
+        ...selectedGuests.map((guest, index) => ({
+          id: guest.id ?? `new-guest-${index}`,
+          fixedFee: null,
+        })),
+      ]);
+    } catch (error) {
+      return fail("INVALID_SPLIT", error instanceof Error ? error.message : "Không thể chia tiền");
     }
-
-    const participantResult = await syncMatchParticipants(
+  }
+  if (syncedParticipantMemberIds !== undefined) {
+    const result = await syncMatchParticipants(
       supabase,
       teamId,
       matchId,
       syncedParticipantMemberIds,
+      eligibleMembers,
     );
-
-    if ("error" in participantResult && participantResult.error) {
-      return fail(
-        participantResult.error.message,
-        "Kh\u00f4ng th\u1ec3 c\u1eadp nh\u1eadt th\u00e0nh vi\u00ean tham gia",
-      );
-    }
-
-    syncedParticipantMemberIds = participantResult.data;
+    if (result.error) return fail(result.error.message, "Không thể cập nhật thành viên tham gia");
+  }
+  if (guests !== undefined) {
+    const result = await syncMatchGuests(
+      supabase,
+      teamId,
+      matchId,
+      guests,
+      currentParticipants,
+      guestReferences.data,
+    );
+    if (result.error) return fail(result.error.message, "Không thể cập nhật khách tham gia");
   }
 
   let data: DbMatch | null = null;
@@ -924,6 +1226,8 @@ export async function recalculateMatchSplit(
   matchId: string,
   input: MatchSplitInput,
 ): Promise<AppResponse<MatchDetailResponse["collection"]>> {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    return fail("INVALID_INPUT", "Dữ liệu chia tiền không hợp lệ");
   const supabase = await createClient();
   const matchResult = await getTeamMatchRecord(supabase, teamId, matchId);
 
@@ -957,47 +1261,106 @@ export async function recalculateMatchSplit(
   const participants = ((participantsResult.data ?? []) as DbMatchParticipant[]).map(
     normalizeParticipant,
   );
-  const selectedMembershipIds = input.includedMemberIds?.filter(Boolean) ?? [];
+  if (
+    input.includedMemberIds !== undefined &&
+    (!Array.isArray(input.includedMemberIds) ||
+      input.includedMemberIds.some((id) => typeof id !== "string" || !id.trim()))
+  ) {
+    return fail("INVALID_PARTICIPANTS", "Danh sách chia tiền không hợp lệ");
+  }
+  const membersResult = await loadTeamMembers(supabase, teamId, false);
+  if (membersResult.error)
+    return fail(membersResult.error.message, "Không thể tải mức đóng thành viên");
+  const memberById = new Map((membersResult.data ?? []).map((member) => [member.id, member]));
   const goingParticipants = participants.filter(
-    (participant) =>
-      participant.response === "going" &&
-      participant.chargeable &&
-      Boolean(participant.membershipId),
+    (person) => person.response === "going" && person.chargeable,
   );
-  const includedMembershipIds = selectedMembershipIds.length
-    ? selectedMembershipIds
-    : goingParticipants.map((participant) => participant.membershipId as string);
-
-  if (!includedMembershipIds.length) {
-    return fail("No chargeable members were found", "Không có thành viên tham gia để chia tiền");
+  const includedMembershipIds =
+    input.includedMemberIds === undefined
+      ? goingParticipants
+          .filter((person) => person.membershipId)
+          .map((person) => person.membershipId as string)
+      : normalizeMemberIds(input.includedMemberIds);
+  const includedGuestParticipants = goingParticipants.filter(
+    (person) => person.guestId && !person.membershipId,
+  );
+  const includedKeys = [
+    ...includedMembershipIds,
+    ...includedGuestParticipants.map((person) => person.guestId as string),
+  ];
+  const roundingStep = input.roundingStep ?? defaultSplitStep;
+  let shares: number[];
+  try {
+    const people = includedMembershipIds.map((id) => {
+      const member = memberById.get(id);
+      if (!member) throw new Error("Thành viên chia tiền không thuộc đội");
+      return memberSplitPerson(member);
+    });
+    shares = calculateMatchCharges(
+      teamCost,
+      [
+        ...people,
+        ...includedGuestParticipants.map((person) => ({
+          id: person.guestId as string,
+          fixedFee: null,
+        })),
+      ],
+      roundingStep,
+    ).amounts;
+  } catch (error) {
+    return fail("INVALID_SPLIT", error instanceof Error ? error.message : "Không thể chia tiền");
   }
 
-  const roundingStep = Math.max(1, Math.trunc(input.roundingStep ?? defaultSplitStep));
-  const shares = computeSplitShares(teamCost, includedMembershipIds.length, roundingStep);
-
   const existingCollection = collectionResult.data as DbCollection | null;
-  let collectionData = existingCollection
-    ? existingCollection
-    : ({
-        ...(
-          await supabase
-            .from("collections")
-            .insert({
-              team_id: teamId,
-              match_id: matchId,
-              type: "match",
-              title: `Chia tiền trận ${match.opponent_name}`,
-              total_amount: teamCost,
-              status: "open",
-              rounding_step: roundingStep,
-            })
-            .select(collectionSelect)
-            .single()
-        ).data,
-      } as DbCollection);
+  let existingItems: DbCollectionItem[] = [];
+  if (existingCollection) {
+    const existingItemsResult = await supabase
+      .from("collection_items")
+      .select(collectionItemSelect)
+      .eq("collection_id", existingCollection.id);
 
+    if (existingItemsResult.error) {
+      return fail(existingItemsResult.error.message, "Không thể đọc items cũ");
+    }
+
+    existingItems = (existingItemsResult.data ?? []) as DbCollectionItem[];
+
+    const selectedKeys = new Set(includedKeys);
+    if (
+      existingItems.some(
+        (item) =>
+          asNumber(item.amount_paid) > 0 &&
+          !selectedKeys.has(item.membership_id ?? item.guest_id ?? item.participant_name),
+      )
+    ) {
+      return fail(
+        "PAID_PARTICIPANT_REMOVED",
+        "Người bị bỏ khỏi danh sách đã có khoản thu. Vui lòng kiểm tra và xử lý khoản thu trước.",
+      );
+    }
+  }
+
+  let collectionData = existingCollection;
   if (!collectionData) {
-    return fail("Could not create collection", "Không thể tạo collection chia tiền");
+    const result = await supabase
+      .from("collections")
+      .insert({
+        team_id: teamId,
+        match_id: matchId,
+        type: "match",
+        title: `Chia tiền trận ${match.opponent_name}`,
+        total_amount: teamCost,
+        status: "open",
+        rounding_step: roundingStep,
+      })
+      .select(collectionSelect)
+      .single();
+    if (result.error || !result.data)
+      return fail(
+        result.error?.message ?? "CREATE_COLLECTION_FAILED",
+        "Không thể tạo khoản chia tiền",
+      );
+    collectionData = result.data as DbCollection;
   }
 
   if (existingCollection) {
@@ -1022,16 +1385,6 @@ export async function recalculateMatchSplit(
     };
   }
 
-  const existingItemsResult = await supabase
-    .from("collection_items")
-    .select(collectionItemSelect)
-    .eq("collection_id", collectionData.id);
-
-  if (existingItemsResult.error) {
-    return fail(existingItemsResult.error.message, "Không thể đọc items cũ");
-  }
-
-  const existingItems = (existingItemsResult.data ?? []) as DbCollectionItem[];
   const existingByKey = new Map(
     existingItems.map((item) => [
       item.membership_id ?? item.guest_id ?? item.participant_name,
@@ -1043,27 +1396,10 @@ export async function recalculateMatchSplit(
       .filter((participant) => participant.chargeable && participant.response === "going")
       .map((participant) => [participantSplitKey(participant), participant]),
   );
-  const missingParticipantMemberIds = includedMembershipIds.filter(
-    (membershipId) => !participantByKey.has(membershipId),
-  );
-  const memberNameById = new Map<string, string>();
-
-  if (missingParticipantMemberIds.length) {
-    const membersResult = await loadTeamMembers(supabase, teamId);
-    if ("error" in membersResult && membersResult.error) {
-      return fail(membersResult.error.message, "Không thể tải thành viên để chia tiền");
-    }
-
-    for (const member of membersResult.data ?? []) {
-      if (missingParticipantMemberIds.includes(member.id)) {
-        memberNameById.set(member.id, getMemberParticipantName(member));
-      }
-    }
-  }
-
-  const payload = includedMembershipIds.map((membershipId, index) => {
-    const participant = participantByKey.get(membershipId);
-    const existing = existingByKey.get(membershipId);
+  const payload = includedKeys.map((key, index) => {
+    const participant = participantByKey.get(key);
+    const member = memberById.get(key);
+    const existing = existingByKey.get(key);
     const amountDue = shares[index] ?? 0;
     const amountPaid = existing ? asNumber(existing.amount_paid) : 0;
     const status = computeCollectionItemStatus(amountDue, amountPaid, existing?.status);
@@ -1071,11 +1407,11 @@ export async function recalculateMatchSplit(
     return {
       id: existing?.id,
       collection_id: collectionData.id,
-      membership_id: participant?.membershipId ?? membershipId,
+      membership_id: member ? member.id : null,
       guest_id: participant?.guestId ?? null,
       participant_name:
         participant?.participantName ??
-        memberNameById.get(membershipId) ??
+        (member ? getMemberParticipantName(member) : null) ??
         `Thành viên ${index + 1}`,
       amount_due: amountDue,
       amount_paid: amountPaid,
@@ -1083,6 +1419,10 @@ export async function recalculateMatchSplit(
       chargeable: true,
       note: existing?.note ?? null,
       paid_at: existing?.paid_at ?? null,
+      fully_paid_at:
+        amountPaid > 0 && amountPaid >= amountDue
+          ? (existing?.fully_paid_at ?? existing?.paid_at ?? null)
+          : null,
       paid_by: existing?.paid_by ?? null,
       payment_note: existing?.payment_note ?? null,
     };
@@ -1153,12 +1493,35 @@ export async function recalculateMatchSplit(
   return ok(response, "Đã cập nhật chia tiền");
 }
 
+type PaymentTarget = string | { expenseId: string };
+
+function findPaymentCollection(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  teamId: string,
+  target: PaymentTarget,
+) {
+  const query = supabase.from("collections").select(collectionSelect).eq("team_id", teamId);
+  return (
+    typeof target === "string"
+      ? query.eq("match_id", target)
+      : query
+          .eq("id", target.expenseId)
+          .is("match_id", null)
+          .in("type", ["party", "other"])
+          .in("status", ["open", "closed"])
+  ).maybeSingle();
+}
+
 export async function updateCollectionItemsPayment(
   teamId: string,
-  matchId: string,
+  matchId: PaymentTarget,
   input: BulkCollectionItemPaymentInput,
 ): Promise<AppResponse<ReturnType<typeof normalizeCollectionItem>[]>> {
-  if (input.action !== "mark_paid") {
+  if (
+    !input ||
+    input.action !== "mark_paid" ||
+    (input.paymentNote != null && typeof input.paymentNote !== "string")
+  ) {
     return fail("action is invalid", "Hành động cập nhật tiền không hợp lệ");
   }
 
@@ -1179,24 +1542,23 @@ export async function updateCollectionItemsPayment(
     return fail("itemIds is required", "Chọn ít nhất một người để xác nhận đã đóng");
   }
 
-  if (!input.paidAt || Number.isNaN(Date.parse(input.paidAt))) {
+  if (typeof input.paidAt !== "string" || Number.isNaN(Date.parse(input.paidAt))) {
     return fail("paidAt is invalid", "Thời gian đóng tiền không hợp lệ");
   }
 
   const supabase = await createClient();
-  const { data: collection, error: collectionError } = await supabase
-    .from("collections")
-    .select(collectionSelect)
-    .eq("team_id", teamId)
-    .eq("match_id", matchId)
-    .maybeSingle();
+  const { data: collection, error: collectionError } = await findPaymentCollection(
+    supabase,
+    teamId,
+    matchId,
+  );
 
   if (collectionError) {
     return fail(collectionError.message, "Không thể tải đợt thu tiền");
   }
 
   if (!collection) {
-    return fail("NOT_FOUND", "Chưa có đợt thu tiền cho trận này");
+    return fail("NOT_FOUND", "Không tìm thấy đợt thu tiền");
   }
 
   const collectionId = (collection as DbCollection).id;
@@ -1212,17 +1574,26 @@ export async function updateCollectionItemsPayment(
 
   const currentItems = (items ?? []) as DbCollectionItem[];
   if (currentItems.length !== itemIds.length) {
-    return fail("ITEM_NOT_FOUND", "Một số khoản đóng tiền không thuộc trận này");
+    return fail("ITEM_NOT_FOUND", "Một số khoản không thuộc đợt thu này");
   }
 
+  if (
+    input.expectedMissing !== undefined &&
+    currentItems.some(
+      (item) =>
+        input.expectedMissing?.[item.id] !== asNumber(item.amount_due) - asNumber(item.amount_paid),
+    )
+  ) {
+    return fail("AMOUNT_CHANGED", "Số tiền đã thay đổi. Vui lòng kiểm tra lại trước khi xác nhận.");
+  }
   const invalidItems = currentItems.filter(
-    (item) => item.status !== "unpaid" && item.status !== "partial",
+    (item) =>
+      item.chargeable === false ||
+      asNumber(item.amount_due) <= asNumber(item.amount_paid) ||
+      (item.status !== "unpaid" && item.status !== "partial"),
   );
   if (invalidItems.length) {
-    return fail(
-      "ITEM_STATUS_INVALID",
-      "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu",
-    );
+    return fail("ITEM_STATUS_INVALID", "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu");
   }
 
   const { data: userData } = await supabase.auth.getUser();
@@ -1236,16 +1607,24 @@ export async function updateCollectionItemsPayment(
         amount_paid: asNumber(item.amount_due),
         status: "paid" as const,
         paid_at: item.paid_at ?? input.paidAt,
+        fully_paid_at: input.paidAt,
         paid_by: item.paid_by ?? currentUserId,
         payment_note: input.paymentNote?.trim() || item.payment_note,
       })
       .eq("id", item.id)
       .eq("collection_id", collectionId)
+      .eq("amount_due", item.amount_due)
+      .eq("amount_paid", item.amount_paid)
+      .eq("status", item.status)
+      .eq("chargeable", true)
       .select(collectionItemSelect)
       .single();
 
-    if (updateError) {
-      return fail(updateError.message, "Không thể cập nhật một khoản đóng tiền");
+    if (updateError || !updatedItem) {
+      return fail(
+        updateError?.message ?? "STALE_PAYMENT",
+        "Khoản thu đã thay đổi hoặc chưa thể cập nhật. Vui lòng kiểm tra lại.",
+      );
     }
 
     updatedItems.push(normalizeCollectionItem(updatedItem as DbCollectionItem));
@@ -1256,32 +1635,38 @@ export async function updateCollectionItemsPayment(
 
 export async function updateCollectionItemPayment(
   teamId: string,
-  matchId: string,
+  matchId: PaymentTarget,
   itemId: string,
   input: CollectionItemPaymentInput,
 ): Promise<AppResponse<ReturnType<typeof normalizeCollectionItem>>> {
-  if (input.action !== "mark_paid" && input.action !== "mark_unpaid") {
+  if (
+    !input ||
+    (input.action !== "mark_paid" && input.action !== "mark_unpaid") ||
+    (input.paymentNote != null && typeof input.paymentNote !== "string")
+  ) {
     return fail("action is invalid", "Hành động cập nhật tiền không hợp lệ");
   }
 
-  if (input.action === "mark_paid" && (!input.paidAt || Number.isNaN(Date.parse(input.paidAt)))) {
+  if (
+    input.action === "mark_paid" &&
+    (typeof input.paidAt !== "string" || Number.isNaN(Date.parse(input.paidAt)))
+  ) {
     return fail("paidAt is invalid", "Thời gian đóng tiền không hợp lệ");
   }
 
   const supabase = await createClient();
-  const { data: collection, error: collectionError } = await supabase
-    .from("collections")
-    .select(collectionSelect)
-    .eq("team_id", teamId)
-    .eq("match_id", matchId)
-    .maybeSingle();
+  const { data: collection, error: collectionError } = await findPaymentCollection(
+    supabase,
+    teamId,
+    matchId,
+  );
 
   if (collectionError) {
     return fail(collectionError.message, "Không thể tải đợt thu tiền");
   }
 
   if (!collection) {
-    return fail("NOT_FOUND", "Chưa có đợt thu tiền cho trận này");
+    return fail("NOT_FOUND", "Không tìm thấy đợt thu tiền");
   }
 
   const { data: item, error: itemError } = await supabase
@@ -1301,14 +1686,23 @@ export async function updateCollectionItemPayment(
 
   const currentItem = item as DbCollectionItem;
   if (
+    typeof matchId !== "string" &&
+    (!currentItem.chargeable ||
+      currentItem.status === "waived" ||
+      (input.action === "mark_paid" &&
+        asNumber(currentItem.amount_due) <= asNumber(currentItem.amount_paid)) ||
+      (input.action === "mark_unpaid" &&
+        currentItem.status !== "paid" &&
+        currentItem.status !== "overpaid"))
+  ) {
+    return fail("ITEM_STATUS_INVALID", "Khoản thu đã thay đổi. Vui lòng tải lại.");
+  }
+  if (
     input.action === "mark_paid" &&
     currentItem.status !== "unpaid" &&
     currentItem.status !== "partial"
   ) {
-    return fail(
-      "ITEM_STATUS_INVALID",
-      "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu",
-    );
+    return fail("ITEM_STATUS_INVALID", "Chỉ có thể xác nhận những khoản chưa đóng hoặc đóng thiếu");
   }
 
   const { data: userData } = await supabase.auth.getUser();
@@ -1320,6 +1714,7 @@ export async function updateCollectionItemPayment(
           amount_paid: asNumber(currentItem.amount_due),
           status: "paid" as const,
           paid_at: currentItem.paid_at ?? input.paidAt,
+          fully_paid_at: input.paidAt,
           paid_by: currentItem.paid_by ?? currentUserId,
           payment_note: input.paymentNote?.trim() || currentItem.payment_note,
         }
@@ -1327,6 +1722,7 @@ export async function updateCollectionItemPayment(
           amount_paid: 0,
           status: "unpaid" as const,
           paid_at: null,
+          fully_paid_at: null,
           paid_by: null,
           payment_note: input.paymentNote?.trim() || null,
         };
@@ -1336,11 +1732,17 @@ export async function updateCollectionItemPayment(
     .update(patch)
     .eq("id", currentItem.id)
     .eq("collection_id", currentItem.collection_id)
+    .eq("amount_due", currentItem.amount_due)
+    .eq("amount_paid", currentItem.amount_paid)
+    .eq("status", currentItem.status)
     .select(collectionItemSelect)
     .single();
 
-  if (updateError) {
-    return fail(updateError.message, "Không thể cập nhật trạng thái đóng tiền");
+  if (updateError || !updatedItem) {
+    return fail(
+      updateError?.message ?? "STALE_PAYMENT",
+      "Khoản thu đã thay đổi hoặc chưa thể cập nhật. Vui lòng kiểm tra lại.",
+    );
   }
 
   return ok(

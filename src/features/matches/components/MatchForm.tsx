@@ -2,9 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Checkbox, Space, Tag } from "antd";
+import { Button, Space } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
+import { ParticipantFields } from "@/features/matches/components/ParticipantFields";
+import { validateMatchGuests, type MatchGuestInput } from "@/features/matches/guestTypes";
 import { MoneyInput } from "@/components/common/MoneyInput";
+import { GoalScorersDialog } from "@/features/matches/components/GoalScorersDialog";
 import { ZaloVoteDialog, type ZaloVoteMatchInfo } from "@/features/matches/components/ZaloVoteCard";
 import { normalizeMoneyInput, parseMoneyInput } from "@/lib/utils/format";
 import type { TeamMember } from "@/features/members/types";
@@ -39,6 +42,7 @@ type Props = {
   recalculateSplitOnSuccess?: boolean;
   memberOptions?: TeamMember[];
   initialParticipantMemberIds?: string[];
+  initialGuests?: MatchGuestInput[];
 };
 
 type CreatedMatch = {
@@ -78,10 +82,6 @@ function toDateTime(date: string, time: string) {
   return new Date(date + "T" + time + ":00+07:00").toISOString();
 }
 
-function displayMemberName(member: TeamMember) {
-  return member.nickname?.trim() || member.fullName;
-}
-
 function parseScoreInput(value: string) {
   const numberValue = Number(value || 0);
   return Number.isFinite(numberValue) ? Math.max(0, Math.trunc(numberValue)) : 0;
@@ -97,11 +97,14 @@ export function MatchForm({
   recalculateSplitOnSuccess = false,
   memberOptions = [],
   initialParticipantMemberIds = [],
+  initialGuests = [],
 }: Props) {
   const router = useRouter();
+  const [guests, setGuests] = useState<MatchGuestInput[]>(initialGuests);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [createdMatch, setCreatedMatch] = useState<CreatedMatch | null>(null);
+  const [costSavedMatchId, setCostSavedMatchId] = useState<string | null>(null);
   const [participantMemberIds, setParticipantMemberIds] = useState<string[]>(
     initialParticipantMemberIds.filter(Boolean),
   );
@@ -129,11 +132,12 @@ export function MatchForm({
         values.time &&
         values.venueName.trim() &&
         (!showCostFields || values.pitchCost !== "") &&
-        (!requiresParticipants || participantMemberIds.length > 0) &&
+        (!requiresParticipants || participantMemberIds.length + guests.length > 0) &&
         !pending,
       ),
     [
       participantMemberIds.length,
+      guests.length,
       pending,
       requiresParticipants,
       showCostFields,
@@ -144,14 +148,6 @@ export function MatchForm({
       values.venueName,
     ],
   );
-
-  function toggleParticipant(memberId: string, checked: boolean) {
-    setParticipantMemberIds((current) =>
-      checked
-        ? Array.from(new Set([...current, memberId]))
-        : current.filter((id) => id !== memberId),
-    );
-  }
 
   function openCreatedMatch() {
     if (!createdMatch) {
@@ -167,8 +163,14 @@ export function MatchForm({
   async function submitMatch(method: "POST" | "PATCH") {
     setError(null);
 
-    if (requiresParticipants && !participantMemberIds.length) {
-      setError("Chọn ít nhất một thành viên tham gia để chia tiền");
+    const guestError = validateMatchGuests(guests);
+    if (guestError) {
+      setError(guestError);
+      return;
+    }
+
+    if (requiresParticipants && !participantMemberIds.length && !guests.length) {
+      setError("Chọn ít nhất một người tham gia để chia tiền");
       return;
     }
 
@@ -186,10 +188,16 @@ export function MatchForm({
         note: values.note,
       };
 
+      if (method === "POST") {
+        requestBody.participantMemberIds = participantMemberIds;
+        requestBody.guests = guests;
+      }
+
       if (showCostFields) {
         requestBody.pitchCost = parseMoneyInput(values.pitchCost);
         if (method === "PATCH" && recalculateSplitOnSuccess) {
           requestBody.participantMemberIds = participantMemberIds;
+          requestBody.guests = guests;
           requestBody.recalculateSplit = true;
         }
       }
@@ -226,6 +234,10 @@ export function MatchForm({
         return;
       }
 
+      if (recalculateSplitOnSuccess && showCostFields) {
+        setCostSavedMatchId(match.id);
+        return;
+      }
       router.push("/matches/" + match.id);
       router.refresh();
     } catch (err) {
@@ -238,7 +250,7 @@ export function MatchForm({
   async function handleDelete() {
     if (!matchId) return;
     const confirmed = window.confirm(
-      "Xóa vĩnh viễn trận này cùng danh sách tham gia, đội hình và chia tiền? Không thể hoàn tác.",
+      "Xóa vĩnh viễn trận này cùng danh sách tham gia, đội hình, ghi bàn và chia tiền? Không thể hoàn tác.",
     );
     if (!confirmed) return;
 
@@ -261,6 +273,20 @@ export function MatchForm({
     } finally {
       setPending(false);
     }
+  }
+
+  if (costSavedMatchId) {
+    return (
+      <GoalScorersDialog
+        teamId={teamId}
+        matchId={costSavedMatchId}
+        afterPayment
+        onFinish={() => {
+          router.push("/matches/" + costSavedMatchId);
+          router.refresh();
+        }}
+      />
+    );
   }
 
   return (
@@ -358,59 +384,33 @@ export function MatchForm({
         <section className="surface-card match-form-section">
           <p className="text-kicker">Chi phí trận đã qua</p>
           <div>
-            <label>Tổng tiền đội phải trả (đ)</label>
+            <label htmlFor="pitch-cost">Tổng tiền đội phải trả (đ)</label>
             <MoneyInput
+              id="pitch-cost"
+              thousands
+              aria-describedby="pitch-cost-help"
               className="field"
               value={values.pitchCost}
               onChange={(pitchCost) => setValues((current) => ({ ...current, pitchCost }))}
               placeholder="700.000"
             />
+            <small id="pitch-cost-help" className="muted">
+              Nhập theo nghìn đồng. Gõ 500 để nhập 500.000 đ.
+            </small>
           </div>
         </section>
       ) : null}
 
-      {requiresParticipants ? (
-        <section className="surface-card match-form-section">
-          <div className="match-form-section-head">
-            <div>
-              <p className="text-kicker">Thành viên tham gia</p>
-              <label>Chọn người đã đá trận này</label>
-            </div>
-            <Tag className="match-form-count">{participantMemberIds.length} người</Tag>
-          </div>
-          <div className="match-participant-actions">
-            <Button
-              size="small"
-              onClick={() => setParticipantMemberIds(memberOptions.map((member) => member.id))}
-            >
-              Chọn tất cả
-            </Button>
-            <Button size="small" onClick={() => setParticipantMemberIds([])}>
-              Bỏ chọn
-            </Button>
-          </div>
-          <div className="match-participant-grid">
-            {memberOptions.map((member) => (
-              <label key={member.id} className="match-participant-option">
-                <Checkbox
-                  checked={participantMemberIds.includes(member.id)}
-                  onChange={(event) => toggleParticipant(member.id, event.target.checked)}
-                />
-                <span>
-                  <strong>{displayMemberName(member)}</strong>
-                  <small>
-                    #{member.shirtNumber || "--"} · {member.fullName}
-                  </small>
-                </span>
-              </label>
-            ))}
-          </div>
-          {!memberOptions.length ? (
-            <p className="muted" style={{ margin: 0 }}>
-              Chưa có thành viên active để chọn chia tiền.
-            </p>
-          ) : null}
-        </section>
+      {mode === "create" || requiresParticipants ? (
+        <ParticipantFields
+          mode={mode}
+          memberOptions={memberOptions}
+          participantMemberIds={participantMemberIds}
+          setParticipantMemberIds={setParticipantMemberIds}
+          guests={guests}
+          setGuests={setGuests}
+          pending={pending}
+        />
       ) : null}
 
       <section className="surface-card match-form-section">

@@ -7,12 +7,36 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Alert, App, Button, Collapse, Modal, Progress, Tag } from "antd";
 import { LogoLoading } from "@/components/common/LogoLoading";
-import type { MatchSplit, MatchSplitSummary } from "@/features/funds/types";
-import type { Match } from "@/features/matches/types";
+import {
+  payableItems,
+  paymentRateLabel,
+  summarizeMatchSplit,
+} from "@/features/matches/utils/paymentSummary";
+import type { MatchSplit } from "@/features/matches/paymentTypes";
+import type { FinanceMatch as Match } from "@/features/statistics/services/finance";
+import type { Expense } from "@/features/expenses/types";
+import type { RecentMatch } from "@/features/statistics/utils/recentGoals";
+import { PersonalStatistics } from "@/features/statistics/components/PersonalStatistics";
+import {
+  buildDebtReport,
+  debtSources,
+  groupDebt,
+  monthLabel,
+  paymentGroups,
+  isPayable as isPayableDebtMatch,
+  type DebtItem as MemberDebtMatch,
+} from "@/features/statistics/utils/debt";
+import { BarChartOutlined, DownOutlined } from "@ant-design/icons";
 import type { TeamMember } from "@/features/members/types";
 import { uiColors } from "@/lib/constants/colors";
 import type { AppResponse } from "@/lib/response";
-import { formatDateShort, formatVnd } from "@/lib/utils/format";
+import {
+  formatPaymentTime,
+  latestPayment,
+  paymentInputValue,
+  paymentTimestamp,
+} from "@/features/statistics/utils/paymentTime";
+import { formatDateShort, formatVnd, getVietnamDateKey } from "@/lib/utils/format";
 
 export function StatisticsOverview({
   split,
@@ -20,12 +44,16 @@ export function StatisticsOverview({
   members,
   matchSplits = [],
   matches = [],
+  expenses = [],
+  recent = [],
 }: {
   split?: MatchSplit;
   match?: Match;
   members: TeamMember[];
   matchSplits?: MatchSplit[];
   matches?: Match[];
+  expenses?: Expense[];
+  recent?: RecentMatch[] | null;
 }) {
   const router = useRouter();
   const { message } = App.useApp();
@@ -33,65 +61,67 @@ export function StatisticsOverview({
   const [paymentSubmittingKey, setPaymentSubmittingKey] = useState<string | null>(null);
   const [paymentConfirmation, setPaymentConfirmation] = useState<{
     memberName: string;
+    paidAt: string;
     items: MemberDebtMatch[];
     submittingKey: string;
   } | null>(null);
-  const memberById = useMemo(
-    () => new Map(members.map((member) => [member.id, member])),
-    [members],
-  );
   const matchById = useMemo(() => new Map(matches.map((item) => [item.id, item])), [matches]);
-  const currentMonthKey = currentMonth();
+  const currentMonthKey = getVietnamDateKey().slice(0, 7);
+  const [personalId, setPersonalId] = useState<string | null>(null);
   const [selectedDebtMonth, setSelectedDebtMonth] = useState(currentMonthKey);
-  const latestSummary = split ? getSplitSummary(split, memberById) : null;
+  const latestSummary = split ? summarizeMatchSplit(split) : null;
   const splitSummaries = matchSplits
     .map((item) => ({
       split: item,
       match: matchById.get(item.matchId),
-      summary: getSplitSummary(item, memberById),
+      summary: summarizeMatchSplit(item),
     }))
     .sort((a, b) => Number(a.summary.isComplete) - Number(b.summary.isComplete));
   const unpaidMatchSummaries = splitSummaries.filter((item) => !item.summary.isComplete);
-  const debtMonthOptions = useMemo(
-    () => buildDebtMonthOptions(matchSplits, matchById, currentMonthKey),
-    [currentMonthKey, matchById, matchSplits],
+  const sources = useMemo(
+    () => debtSources(matchSplits, matchById, expenses),
+    [matchSplits, matchById, expenses],
   );
+  const debtMonthOptions = [
+    ...new Set([currentMonthKey, ...sources.map((source) => source.date.slice(0, 7))]),
+  ]
+    .sort()
+    .reverse();
+  const allDebts = useMemo(() => buildDebtReport("all", sources, members), [sources, members]);
   const monthlyDebtReport = useMemo(
-    () => buildMonthlyDebtReport(selectedDebtMonth, matchSplits, matchById, members),
-    [matchById, matchSplits, members, selectedDebtMonth],
+    () =>
+      selectedDebtMonth === "all" ? allDebts : buildDebtReport(selectedDebtMonth, sources, members),
+    [selectedDebtMonth, sources, members, allDebts],
   );
+  const personal = personalId ? allDebts.byMember.get(personalId) : undefined;
 
-  async function markDebtItemsPaid(items: MemberDebtMatch[], submittingKey: string) {
+  async function markDebtItemsPaid(
+    items: MemberDebtMatch[],
+    submittingKey: string,
+    paidAt = new Date().toISOString(),
+  ) {
     const payableItems = items.filter(isPayableDebtMatch);
 
     if (!payableItems.length || paymentSubmittingRef.current) {
       return;
     }
 
-    const groups = new Map<string, { teamId: string; matchId: string; itemIds: string[] }>();
-
-    payableItems.forEach((item) => {
-      const groupKey = `${item.teamId}:${item.matchId}`;
-      const group = groups.get(groupKey) ?? {
-        teamId: item.teamId,
-        matchId: item.matchId,
-        itemIds: [],
-      };
-      group.itemIds.push(item.itemId);
-      groups.set(groupKey, group);
-    });
+    const groups = paymentGroups(payableItems);
 
     paymentSubmittingRef.current = true;
     setPaymentSubmittingKey(submittingKey);
-    const paidAt = new Date().toISOString();
     let updatedCount = 0;
 
     try {
-      for (const { teamId, matchId, itemIds } of groups.values()) {
-        const response = await fetch(`/api/teams/${teamId}/matches/${matchId}/collection-items`, {
+      for (const [endpoint, group] of groups) {
+        const itemIds = group.map((item) => item.itemId);
+        const expectedMissing = Object.fromEntries(
+          group.map((item) => [item.itemId, item.missingAmount]),
+        );
+        const response = await fetch(endpoint, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "mark_paid", itemIds, paidAt }),
+          body: JSON.stringify({ action: "mark_paid", itemIds, paidAt, expectedMissing }),
         });
         const payload = (await response.json()) as AppResponse<MatchSplit["items"]>;
 
@@ -129,7 +159,9 @@ export function StatisticsOverview({
       return;
     }
 
-    await markDebtItemsPaid(paymentConfirmation.items, paymentConfirmation.submittingKey);
+    const paidAt = paymentTimestamp(paymentConfirmation.paidAt);
+    if (!paidAt) return;
+    await markDebtItemsPaid(paymentConfirmation.items, paymentConfirmation.submittingKey, paidAt);
     setPaymentConfirmation(null);
   }
 
@@ -137,15 +169,17 @@ export function StatisticsOverview({
     <div className="page-stack statistics-page">
       <section className="surface-card member-debt-card">
         <div className="section-header member-debt-head">
+          <h2>Công nợ</h2>
           <label className="member-debt-month-picker">
-            <span>Tháng</span>
             <select
+              aria-label="Tháng thống kê công nợ"
               value={selectedDebtMonth}
               onChange={(event) => setSelectedDebtMonth(event.target.value)}
             >
+              <option value="all">Tất cả</option>
               {debtMonthOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
+                <option key={option} value={option}>
+                  {monthLabel(option)}
                 </option>
               ))}
             </select>
@@ -161,6 +195,7 @@ export function StatisticsOverview({
         {monthlyDebtReport.rows.length ? (
           <div className="member-debt-list">
             {monthlyDebtReport.rows.map((row) => {
+              const settledAt = latestPayment(row.matches);
               const payableMatches = row.matches.filter(isPayableDebtMatch);
               const rowSubmittingKey = `member:${row.memberId}`;
               const isRowSubmitting = paymentSubmittingKey === rowSubmittingKey;
@@ -171,10 +206,17 @@ export function StatisticsOverview({
                     <span className="member-debt-person">
                       <span className="member-debt-avatar">{getInitials(row.name)}</span>
                       <span className="member-debt-person-copy">
-                        <strong>{row.name}</strong>
+                        <strong title={row.name}>
+                          {row.name} <DownOutlined className="debt-expand" aria-hidden />
+                        </strong>
                         <small>
-                          {row.matchCount} trận · đã đóng {formatVnd(row.paidAmount)}
+                          {row.matches.length} khoản · đã đóng {formatVnd(row.paidAmount)}
                         </small>
+                        {settledAt && (
+                          <small className="debt-paid-time">
+                            Đóng đủ <time dateTime={settledAt}>{formatPaymentTime(settledAt)}</time>
+                          </small>
+                        )}
                       </span>
                     </span>
                     <span className="member-debt-money">
@@ -187,28 +229,45 @@ export function StatisticsOverview({
                         <strong>{formatVnd(row.missingAmount)}</strong>
                       </span>
                     </span>
-                    {payableMatches.length ? (
-                      <AdminOnly>
-                        <Button
-                          type="primary"
-                          size="small"
-                          className="member-debt-pay-all"
-                          aria-label={`Đóng đủ các khoản đang thiếu của ${row.name}`}
-                          disabled={Boolean(paymentSubmittingKey)}
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setPaymentConfirmation({
-                              memberName: row.name,
-                              items: payableMatches,
-                              submittingKey: rowSubmittingKey,
-                            });
-                          }}
-                        >
-                          Đóng đủ
-                        </Button>
-                      </AdminOnly>
-                    ) : null}
+                    <span className="debt-actions">
+                      <Button
+                        size="small"
+                        className="personal-trigger"
+                        icon={<BarChartOutlined />}
+                        aria-label={`Xem thống kê của ${row.name}`}
+                        disabled={Boolean(paymentSubmittingKey)}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setPersonalId(row.memberId);
+                        }}
+                      >
+                        Thống kê
+                      </Button>
+                      {payableMatches.length ? (
+                        <AdminOnly>
+                          <Button
+                            type="primary"
+                            size="small"
+                            className="member-debt-pay-all"
+                            aria-label={`Đóng đủ các khoản đang thiếu của ${row.name}`}
+                            disabled={Boolean(paymentSubmittingKey)}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setPaymentConfirmation({
+                                memberName: row.name,
+                                paidAt: paymentInputValue(),
+                                items: payableMatches,
+                                submittingKey: rowSubmittingKey,
+                              });
+                            }}
+                          >
+                            {selectedDebtMonth === "all" ? "Đóng đủ tất cả" : "Đóng đủ"}
+                          </Button>
+                        </AdminOnly>
+                      ) : null}
+                    </span>
                   </summary>
                   {isRowSubmitting ? (
                     <div className="member-debt-row-loading">
@@ -226,11 +285,21 @@ export function StatisticsOverview({
                       return (
                         <div key={item.itemId} className="member-debt-detail">
                           <Link
-                            href={"/funds/" + item.matchId}
+                            href={
+                              item.kind === "expense"
+                                ? `/statistics/expenses/${item.id}`
+                                : `/matches/${item.id}/payments`
+                            }
                             className="member-debt-detail-match"
                           >
-                            <strong>vs {item.opponentName}</strong>
-                            <small>{formatDateShort(item.date)}</small>
+                            <strong>{item.title}</strong>
+                            <small>{item.date.split("-").reverse().join("/")}</small>
+                            {item.amountDue > 0 && !item.missingAmount && item.paidAt && (
+                              <small className="debt-paid-time">
+                                Đóng đủ{" "}
+                                <time dateTime={item.paidAt}>{formatPaymentTime(item.paidAt)}</time>
+                              </small>
+                            )}
                           </Link>
                           <span>
                             <small>Đã đóng</small>
@@ -251,7 +320,7 @@ export function StatisticsOverview({
                                   type="primary"
                                   size="small"
                                   className="member-debt-pay-one"
-                                  aria-label={`Xác nhận ${row.name} đã đóng đủ trận gặp ${item.opponentName}`}
+                                  aria-label={`Xác nhận ${row.name} đã đóng đủ khoản ${item.title}`}
                                   disabled={Boolean(paymentSubmittingKey)}
                                   onClick={() => void markDebtItemsPaid([item], itemSubmittingKey)}
                                 >
@@ -269,16 +338,36 @@ export function StatisticsOverview({
             })}
           </div>
         ) : (
-          <p className="member-debt-empty">Tháng này chưa có dữ liệu chia tiền sân.</p>
+          <p className="member-debt-empty">Chưa có khoản thu trong thời gian này.</p>
         )}
       </section>
 
+      {personal && (
+        <PersonalStatistics
+          row={personal}
+          recent={recent}
+          onClose={() => setPersonalId(null)}
+          onPay={() => {
+            setPersonalId(null);
+            setPaymentConfirmation({
+              memberName: personal.name,
+              paidAt: paymentInputValue(),
+              items: personal.matches.filter(isPayableDebtMatch),
+              submittingKey: "member:" + personal.memberId,
+            });
+          }}
+        />
+      )}
       <AdminOnly>
         <Modal
           centered
+          className="debt-dialog"
           title="Xác nhận đóng đủ"
           open={Boolean(paymentConfirmation)}
-          onCancel={() => setPaymentConfirmation(null)}
+          onCancel={() => {
+            if (!paymentSubmittingKey) setPaymentConfirmation(null);
+          }}
+          keyboard={!paymentSubmittingKey}
           footer={null}
           closable={!paymentSubmittingKey}
           maskClosable={!paymentSubmittingKey}
@@ -287,23 +376,54 @@ export function StatisticsOverview({
           {paymentConfirmation ? (
             <div className="member-debt-confirm">
               <p>
-                Bạn có chắc chắn <strong>{paymentConfirmation.memberName}</strong> đã đóng đủ các
-                trận sau?
+                <strong>{paymentConfirmation.memberName}</strong> ·{" "}
+                {paymentConfirmation.items.length} khoản chưa đóng đủ
               </p>
               <ul className="member-debt-confirm-list">
-                {paymentConfirmation.items.map((item) => (
-                  <li key={item.itemId}>
-                    <span>
-                      <strong>vs {item.opponentName}</strong>
-                      <small>{formatDateShort(item.date)}</small>
-                    </span>
-                    <strong>{formatVnd(item.missingAmount)}</strong>
+                {groupDebt(paymentConfirmation.items).map((group, _, months) => (
+                  <li key={group.month} className="confirmed-month">
+                    <details open={months.length === 1}>
+                      <summary>
+                        <DownOutlined aria-hidden />
+                        <strong>{monthLabel(group.month)}</strong>
+                        <strong>{formatVnd(group.total)}</strong>
+                      </summary>
+                      {group.items.map((item) => (
+                        <div key={item.itemId}>
+                          <small>
+                            {formatDateShort(item.date)} · {item.title}
+                          </small>
+                          <small>{formatVnd(item.missingAmount)}</small>
+                        </div>
+                      ))}
+                    </details>
                   </li>
                 ))}
               </ul>
+              <div className="debt-total">
+                <span>Tổng thanh toán</span>
+                <strong>
+                  {formatVnd(
+                    paymentConfirmation.items.reduce((sum, item) => sum + item.missingAmount, 0),
+                  )}
+                </strong>
+              </div>
+              <label className="debt-datetime">
+                Thời điểm đóng đủ (giờ Việt Nam)
+                <input
+                  type="datetime-local"
+                  className="field"
+                  value={paymentConfirmation.paidAt}
+                  disabled={Boolean(paymentSubmittingKey)}
+                  required
+                  onChange={(event) =>
+                    setPaymentConfirmation({ ...paymentConfirmation, paidAt: event.target.value })
+                  }
+                />
+              </label>
               {paymentSubmittingKey === paymentConfirmation.submittingKey ? (
                 <LogoLoading
-                  label={`Đang cập nhật ${paymentConfirmation.items.length} trận...`}
+                  label={`Đang cập nhật ${paymentConfirmation.items.length} khoản...`}
                   size="sm"
                 />
               ) : null}
@@ -317,7 +437,9 @@ export function StatisticsOverview({
                 <Button
                   type="primary"
                   className="member-debt-confirm-button"
-                  disabled={Boolean(paymentSubmittingKey)}
+                  disabled={
+                    Boolean(paymentSubmittingKey) || !paymentTimestamp(paymentConfirmation.paidAt)
+                  }
                   onClick={() => void confirmMemberDebtPaid()}
                 >
                   Xác nhận
@@ -346,8 +468,8 @@ export function StatisticsOverview({
           </div>
           <div className="statistics-latest-money">
             <div>
-              <span className="text-kicker">Mỗi người</span>
-              <strong>{formatVnd(latestSummary.perHead)}</strong>
+              <span className="text-kicker">Mức đóng</span>
+              <strong>{paymentRateLabel(split.items)}</strong>
             </div>
             <div>
               <span className="text-kicker">Đã đóng</span>
@@ -368,16 +490,18 @@ export function StatisticsOverview({
             <span className="muted">Còn thiếu</span>
             <strong>{formatVnd(latestSummary.unpaidAmount)}</strong>
           </div>
-          {(latestSummary.unpaidMembers ?? []).length ? (
+          {payableItems(split.items).some((item) => item.amountPaid < item.amountDue) ? (
             <div className="statistics-tag-list">
-              {(latestSummary.unpaidMembers ?? []).map((member) => (
-                <Tag key={member.id} color="magenta" style={{ marginInlineEnd: 0 }}>
-                  {displayMemberName(member)}
-                </Tag>
-              ))}
+              {payableItems(split.items)
+                .filter((item) => item.amountPaid < item.amountDue)
+                .map((item) => (
+                  <Tag key={item.id} color="magenta" style={{ marginInlineEnd: 0 }}>
+                    {item.participantName}
+                  </Tag>
+                ))}
             </div>
           ) : null}
-          <Link href={`/funds/${match.id}`}>
+          <Link href={`/matches/${match.id}/payments`}>
             <AdminOnly>
               <Button type="primary" block className="statistics-primary-action">
                 Quản lý thu tiền trận này
@@ -401,14 +525,14 @@ export function StatisticsOverview({
             {unpaidMatchSummaries.map(({ split: item, match, summary }) => (
               <Link
                 key={item.matchId}
-                href={`/funds/${item.matchId}`}
+                href={`/matches/${item.matchId}/payments`}
                 className="surface statistics-unpaid-row"
               >
                 <span style={{ minWidth: 0 }}>
                   <strong>vs {match?.opponentName ?? "Chưa rõ đối thủ"}</strong>
                   <span className="muted">
                     {match
-                      ? `${formatDateShort(match.date)} · ${formatVnd(summary.perHead)}/người`
+                      ? `${formatDateShort(match.date)} · ${paymentRateLabel(item.items)}`
                       : formatVnd(item.totalAmount)}
                   </span>
                 </span>
@@ -440,22 +564,16 @@ export function StatisticsOverview({
         <Collapse
           bordered={false}
           expandIconPosition="end"
-          className="fund-collapse"
-          items={matchSplits.map((item) =>
-            buildMatchSplitPanel(item, matchById.get(item.matchId), memberById),
-          )}
+          className="match-payments-collapse"
+          items={matchSplits.map((item) => buildMatchSplitPanel(item, matchById.get(item.matchId)))}
         />
       </section>
     </div>
   );
 }
 
-function buildMatchSplitPanel(
-  split: MatchSplit,
-  match: Match | undefined,
-  memberById: Map<string, TeamMember>,
-) {
-  const summary = getSplitSummary(split, memberById);
+function buildMatchSplitPanel(split: MatchSplit, match: Match | undefined) {
+  const summary = summarizeMatchSplit(split);
 
   return {
     key: split.matchId,
@@ -465,7 +583,7 @@ function buildMatchSplitPanel(
           <strong>vs {match?.opponentName ?? "Chưa rõ đối thủ"}</strong>
           <span className="muted">
             {match
-              ? `${formatDateShort(match.date)} · ${formatVnd(split.totalAmount)} · ${formatVnd(summary.perHead)}/người`
+              ? `${formatDateShort(match.date)} · ${formatVnd(split.totalAmount)} · ${paymentRateLabel(split.items)}`
               : formatVnd(split.totalAmount)}
           </span>
         </span>
@@ -480,19 +598,24 @@ function buildMatchSplitPanel(
     children: (
       <div className="page-stack" style={{ gap: 12 }}>
         <div className="statistics-split-money-grid">
-          <MiniMoney label="Mỗi người" value={summary.perHead} />
+          <div className="mini-money">
+            <span className="text-kicker">Mức đóng</span>
+            <strong>{paymentRateLabel(split.items)}</strong>
+          </div>
           <MiniMoney label="Đã thu" value={summary.paidAmount} />
           <MiniMoney label="Còn thiếu" value={summary.unpaidAmount} danger />
         </div>
         <div>
           <span className="text-kicker">Còn thiếu</span>
           <div className="statistics-tag-list">
-            {(summary.unpaidMembers ?? []).length ? (
-              (summary.unpaidMembers ?? []).map((member) => (
-                <Tag key={member.id} color="magenta" style={{ marginInlineEnd: 0 }}>
-                  {displayMemberName(member)} · {formatVnd(summary.perHead)}
-                </Tag>
-              ))
+            {payableItems(split.items).some((item) => item.amountPaid < item.amountDue) ? (
+              payableItems(split.items)
+                .filter((item) => item.amountPaid < item.amountDue)
+                .map((item) => (
+                  <Tag key={item.id} color="magenta" style={{ marginInlineEnd: 0 }}>
+                    {item.participantName} · {formatVnd(item.amountDue - item.amountPaid)}
+                  </Tag>
+                ))
             ) : (
               <Tag color="success">Đã thu đủ</Tag>
             )}
@@ -501,11 +624,13 @@ function buildMatchSplitPanel(
         <div>
           <span className="text-kicker">Đã đóng</span>
           <div className="statistics-tag-list">
-            {(summary.paidMembers ?? []).map((member) => (
-              <Tag key={member.id} color="green" style={{ marginInlineEnd: 0 }}>
-                {displayMemberName(member)}
-              </Tag>
-            ))}
+            {payableItems(split.items)
+              .filter((item) => item.amountPaid >= item.amountDue)
+              .map((item) => (
+                <Tag key={item.id} color="green" style={{ marginInlineEnd: 0 }}>
+                  {item.participantName}
+                </Tag>
+              ))}
           </div>
         </div>
       </div>
@@ -530,140 +655,6 @@ function MiniMoney({
   );
 }
 
-type DebtMonthOption = {
-  value: string;
-  label: string;
-};
-
-type MemberDebtMatch = {
-  itemId: string;
-  teamId: string;
-  matchId: string;
-  opponentName: string;
-  date: string;
-  amountDue: number;
-  amountPaid: number;
-  missingAmount: number;
-  status: MatchSplit["items"][number]["status"];
-};
-
-type MemberDebtRow = {
-  memberId: string;
-  name: string;
-  matchCount: number;
-  dueAmount: number;
-  paidAmount: number;
-  missingAmount: number;
-  matches: MemberDebtMatch[];
-};
-
-function buildDebtMonthOptions(
-  matchSplits: MatchSplit[],
-  matchById: Map<string, Match>,
-  fallbackMonth: string,
-): DebtMonthOption[] {
-  const monthKeys = new Set<string>([fallbackMonth]);
-
-  matchSplits.forEach((split) => {
-    const matchDate = matchById.get(split.matchId)?.date;
-    if (matchDate) {
-      monthKeys.add(matchDate.slice(0, 7));
-    }
-  });
-
-  return Array.from(monthKeys)
-    .sort((a, b) => b.localeCompare(a))
-    .map((value) => ({ value, label: formatMonthLabel(value) }));
-}
-
-function buildMonthlyDebtReport(
-  monthKey: string,
-  matchSplits: MatchSplit[],
-  matchById: Map<string, Match>,
-  members: TeamMember[],
-) {
-  const rowsByMember = new Map<string, MemberDebtRow>();
-
-  members.forEach((member) => {
-    rowsByMember.set(member.id, {
-      memberId: member.id,
-      name: displayMemberName(member),
-      matchCount: 0,
-      dueAmount: 0,
-      paidAmount: 0,
-      missingAmount: 0,
-      matches: [],
-    });
-  });
-
-  matchSplits.forEach((split) => {
-    const match = matchById.get(split.matchId);
-    if (!match || !match.date.startsWith(monthKey)) {
-      return;
-    }
-
-    split.items.forEach((item) => {
-      if (!item.chargeable || !item.membershipId) {
-        return;
-      }
-
-      const row = rowsByMember.get(item.membershipId) ?? {
-        memberId: item.membershipId,
-        name: item.participantName,
-        matchCount: 0,
-        dueAmount: 0,
-        paidAmount: 0,
-        missingAmount: 0,
-        matches: [],
-      };
-      const amountDue = Math.max(0, item.amountDue);
-      const amountPaid = Math.max(0, item.amountPaid);
-      const missingAmount = Math.max(0, amountDue - amountPaid);
-
-      row.matchCount += 1;
-      row.dueAmount += amountDue;
-      row.paidAmount += amountPaid;
-      row.missingAmount += missingAmount;
-      row.matches.push({
-        itemId: item.id,
-        teamId: match.teamId,
-        matchId: split.matchId,
-        opponentName: match.opponentName,
-        date: match.date,
-        amountDue,
-        amountPaid,
-        missingAmount,
-        status: item.status,
-      });
-      rowsByMember.set(row.memberId, row);
-    });
-  });
-
-  const rows = Array.from(rowsByMember.values())
-    .filter((row) => row.matchCount > 0)
-    .sort(
-      (a, b) =>
-        b.missingAmount - a.missingAmount ||
-        b.dueAmount - a.dueAmount ||
-        a.name.localeCompare(b.name),
-    );
-
-  return {
-    rows,
-    totalDue: rows.reduce((sum, row) => sum + row.dueAmount, 0),
-    totalPaid: rows.reduce((sum, row) => sum + row.paidAmount, 0),
-    totalMissing: rows.reduce((sum, row) => sum + row.missingAmount, 0),
-  };
-}
-
-function isPayableDebtMatch(item: MemberDebtMatch) {
-  return item.missingAmount > 0 && (item.status === "unpaid" || item.status === "partial");
-}
-
-function displayMemberName(member: TeamMember) {
-  return member.nickname?.trim() || member.fullName;
-}
-
 function getInitials(name: string) {
   return (
     name
@@ -673,55 +664,4 @@ function getInitials(name: string) {
       .map((part) => part[0]?.toUpperCase())
       .join("") || "PS"
   );
-}
-
-function formatMonthLabel(monthKey: string) {
-  const [year, month] = monthKey.split("-");
-  return "Tháng " + Number(month) + " / " + year;
-}
-
-function getSplitPerHead(split: MatchSplit, totalCount: number) {
-  const firstDueItem = split.items.find((item) => item.chargeable && item.amountDue > 0);
-  return (
-    firstDueItem?.amountDue ??
-    (totalCount ? Math.round(split.totalAmount / totalCount / 1000) * 1000 : 0)
-  );
-}
-
-function getSplitSummary(
-  split: MatchSplit,
-  memberById: Map<string, TeamMember>,
-): MatchSplitSummary {
-  const perHead = getSplitPerHead(split, split.includedMemberIds.length);
-  const paidMembers = split.paidMemberIds
-    .map((id) => memberById.get(id))
-    .filter((member): member is TeamMember => Boolean(member));
-  const unpaidMembers = split.includedMemberIds
-    .filter((id) => !split.paidMemberIds.includes(id))
-    .map((id) => memberById.get(id))
-    .filter((member): member is TeamMember => Boolean(member));
-  const paidAmount = split.items.reduce((sum, item) => sum + item.amountPaid, 0);
-  const dueAmount = split.items
-    .filter((item) => item.chargeable)
-    .reduce((sum, item) => sum + item.amountDue, 0);
-
-  return {
-    ...split,
-    perHead,
-    total: split.includedMemberIds.length,
-    paid: split.paidMemberIds.length,
-    paidAmount,
-    unpaidAmount: Math.max(0, dueAmount - paidAmount),
-    totalCount: split.includedMemberIds.length,
-    paidCount: split.paidMemberIds.length,
-    unpaidCount: unpaidMembers.length,
-    paidMembers,
-    unpaidMembers,
-    unpaidMemberIds: split.includedMemberIds.filter((id) => !split.paidMemberIds.includes(id)),
-    isComplete: unpaidMembers.length === 0,
-  };
-}
-
-function currentMonth() {
-  return new Date().toISOString().slice(0, 7);
 }

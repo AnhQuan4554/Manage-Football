@@ -2,6 +2,10 @@ export const uiColors = {
   brand: {
     primary: "#d41478",
     primarySoft: "#fff0f7",
+    coral: "#ff536d",
+    coralDeep: "#cb2047",
+    coralSoft: "#fff1f3",
+    charcoal: "#17181e",
     primaryGlow: "#ff4dac",
   },
   ink: {

@@ -25,7 +25,11 @@ export default async function MembersPage() {
     <div className="page-stack members-page">
       <PageHeader
         title="Thành viên"
-        subtitle={activeMembers.length + " người đang sinh hoạt trong đội."}
+        subtitle={
+          membersResponse.success
+            ? activeMembers.length + " người đang sinh hoạt trong đội."
+            : "Chưa tải được danh sách thành viên."
+        }
         action={
           <AdminOnly>
             <Link href="/members/new">
@@ -56,7 +60,10 @@ export default async function MembersPage() {
                   <PlayerAvatar member={member} size={44} />
                   <span className="member-card-copy">
                     <strong>{member.nickname}</strong>
-                    <span className="muted">{member.fullName}</span>
+                    <span className="muted">
+                      {member.fullName}
+                      {member.memberType === "student" ? " · Sinh viên" : ""}
+                    </span>
                   </span>
                   <RoleBadge role={member.role} />
                   <RightOutlined className="member-card-arrow" />

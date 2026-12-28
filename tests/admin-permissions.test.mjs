@@ -49,6 +49,7 @@ for (const file of routes("src/app/api/teams")) {
           reads = 0,
           checks = 0;
         const mocks = {
+          "@/lib/response": response,
           "@/features/auth/server": {
             requireAdmin: async () => {
               checks++;
@@ -176,7 +177,9 @@ function uiLoad(file) {
   return result;
 }
 const { PermissionsProvider } = uiLoad("src/features/auth/components/Permissions.tsx");
-const { CollectionPaymentList } = uiLoad("src/features/funds/components/CollectionPaymentList.tsx");
+const { CollectionPaymentList } = uiLoad(
+  "src/features/matches/components/CollectionPaymentList.tsx",
+);
 const { StatisticsOverview } = uiLoad("src/features/statistics/components/StatisticsOverview.tsx");
 const { MatchSummaryCard } = uiLoad("src/features/matches/components/MatchSummaryCard.tsx");
 const member = { id: "member", fullName: "Test Member", nickname: "Test Member" };
@@ -232,10 +235,42 @@ test("statistics viewer keeps the debt report but cannot confirm single/bulk pay
   const viewer = render(false, StatisticsOverview, props);
   assert.match(viewer, /Test Member/);
   assert.match(viewer, /Còn thiếu/);
-  assert.doesNotMatch(viewer, /<button|member-debt-pay-one|member-debt-pay-all/);
+  assert.match(viewer, /Xem thống kê/);
+  assert.doesNotMatch(viewer, /member-debt-pay-one|member-debt-pay-all|Đóng đủ tất cả/);
   const admin = render(true, StatisticsOverview, props);
   assert.match(admin, /member-debt-pay-one/);
   assert.match(admin, /member-debt-pay-all/);
+});
+test("individual statistics show absence, pending goals, zero and all debt without public payment access", () => {
+  const { PersonalStatistics } = uiLoad(
+    "src/features/statistics/components/PersonalStatistics.tsx",
+  );
+  const props = {
+    row: {
+      memberId: member.id,
+      name: member.fullName,
+      missingAmount: 300000,
+      matches: [
+        { kind: "match", date: "2026-11-02", status: "unpaid", missingAmount: 100000 },
+        { kind: "expense", date: "2026-12-03", status: "partial", missingAmount: 200000 },
+      ],
+    },
+    recent: [
+      [],
+      [{ id: member.id, goals: null }],
+      [{ id: member.id, goals: 0 }],
+      [{ id: member.id, goals: 5 }],
+    ].map((players, index) => ({ ...match, id: String(index), players })),
+  };
+  const viewer = render(false, PersonalStatistics, props);
+  assert.match(viewer, /Không tham gia/);
+  assert.match(viewer, /Chưa cập nhật đủ ghi bàn/);
+  assert.match(viewer, /0 bàn/);
+  assert.doesNotMatch(viewer, /5 bàn|Đóng đủ tất cả/);
+  assert.match(viewer, /Tháng 11\/2026/);
+  assert.match(viewer, /Tháng 12\/2026/);
+  assert.match(viewer, /300\.000/);
+  assert.match(render(true, PersonalStatistics, props), /Đóng đủ tất cả/);
 });
 test("match cards expose edit links only to admin while preserving public details", () => {
   const viewer = render(false, MatchSummaryCard, { match });
@@ -274,3 +309,38 @@ for (const account of [
     }
   });
 }
+
+test("match statistics show actual drawn scores with no payment controls, even for admins", () => {
+  const { MatchStatistics } = uiLoad("src/features/statistics/components/MatchStatistics.tsx");
+  const html = render(true, MatchStatistics, {
+    today: "2026-12-15",
+    matches: [0, 3].map((score) => ({
+      ...match,
+      id: String(score),
+      date: "2026-12-15",
+      participantCount: 8,
+      homeScore: score,
+      awayScore: score,
+    })),
+  });
+  assert.match(html, /3–3/);
+  assert.match(html, /0–0/);
+  assert.match(html, /Hòa/);
+  assert.doesNotMatch(html, /₫|thu đủ|chia tiền|\/edit|<button/);
+});
+
+test("financial report prefers completion time and falls back to first payment for old rows", () => {
+  const paid = { ...item, amountPaid: 1000, status: "paid", paidAt: "2026-10-01T03:00:00Z" };
+  for (const [fullyPaidAt, expected] of [
+    [null, "01/10/2026 · 10:00"],
+    ["2026-11-01T03:00:00Z", "01/11/2026 · 10:00"],
+  ]) {
+    const report = render(false, StatisticsOverview, {
+      members: [member],
+      matches: [match],
+      matchSplits: [{ ...split, items: [{ ...paid, fullyPaidAt }] }],
+    });
+    assert.ok(report.includes(expected));
+    assert.doesNotMatch(report, /member-debt-pay-one|member-debt-pay-all/);
+  }
+});

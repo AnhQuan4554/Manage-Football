@@ -63,3 +63,32 @@ export function normalizeMoneyInput(value: string | number | null | undefined) {
   const amount = parseMoneyInput(value);
   return amount ? formatMoneyInput(amount) : "";
 }
+
+/** Keep the final group of three VND digits out of edits to the thousands prefix. */
+export function editThousands(previous: string, next: string, caret: number) {
+  const end = Math.max(0, previous.length - 4);
+  const suffix = previous.slice(end);
+  let prefix = next;
+  if (suffix && next.endsWith(suffix) && caret <= next.length - suffix.length) {
+    prefix = next.slice(0, -suffix.length);
+  } else if (previous && next.startsWith(previous) && next.length > previous.length) {
+    // Some mobile keyboards append after the protected suffix.
+    prefix = previous.slice(0, end) + next.slice(previous.length);
+  } else if (
+    suffix &&
+    next.startsWith(previous.slice(0, end) + ".") &&
+    next.length < previous.length
+  ) {
+    prefix = previous.slice(0, Math.max(0, end - 1));
+  }
+  const digits = prefix.replace(/\D/g, "").replace(/^0+/, "");
+  if (digits.length > 9) return { formatted: previous, pos: end };
+  const formatted = normalizeMoneyInput(Number(digits) * 1000);
+  const remaining = prefix.slice(caret).replace(/\D/g, "").length;
+  let pos = Math.max(0, formatted.length - 4);
+  for (let i = 0; i < remaining && pos > 0; i++) {
+    if (formatted[pos - 1] === ".") pos--;
+    pos--;
+  }
+  return { formatted, pos };
+}

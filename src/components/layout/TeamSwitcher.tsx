@@ -12,17 +12,24 @@ export function TeamSwitcher({
   teams,
   compact = false,
 }: {
-  team: Team;
+  team: Team | null;
   teams: Team[];
   compact?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [availableTeams, setAvailableTeams] = useState(teams);
-  const [selectedTeamId, setSelectedTeamId] = useState(team.id);
+  const [selectedTeamId, setSelectedTeamId] = useState(team?.id);
   const selectedTeam = availableTeams.find((item) => item.id === selectedTeamId) ?? team;
 
   useEffect(() => {
+    if (!team) {
+      setAvailableTeams([]);
+      setSelectedTeamId(undefined);
+      setOpen(false);
+      return;
+    }
+
     const savedTeamId =
       window.localStorage.getItem(currentTeamStorageKey) ?? getCookie(currentTeamStorageKey);
     const nextTeamId =
@@ -31,13 +38,17 @@ export function TeamSwitcher({
     setAvailableTeams(teams);
     setSelectedTeamId(nextTeamId);
     persistTeamId(nextTeamId);
-  }, [team.id, teams]);
+  }, [team, teams]);
 
   function selectTeam(teamId: string) {
     setSelectedTeamId(teamId);
     persistTeamId(teamId);
     setOpen(false);
     router.refresh();
+  }
+
+  if (!selectedTeam || !team) {
+    return <span className="muted">Chưa có dữ liệu đội</span>;
   }
 
   return (

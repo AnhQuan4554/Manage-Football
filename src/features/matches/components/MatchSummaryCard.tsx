@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AdminOnly } from "@/features/auth/components/Permissions";
 import Link from "next/link";
 import { Button, Tag } from "antd";
@@ -9,7 +10,8 @@ import {
   WalletOutlined,
 } from "@ant-design/icons";
 import type { Match } from "@/features/matches/types";
-import { formatDateShort, formatVnd } from "@/lib/utils/format";
+import { formatVnd } from "@/lib/utils/format";
+import { matchOutcome } from "@/features/statistics/utils/form";
 
 const statusMap: Record<Match["status"], { label: string; className: string }> = {
   scheduled: { label: "Sắp diễn ra", className: "match-card-status--scheduled" },
@@ -41,7 +43,8 @@ export function MatchSummaryCard({ match }: { match: Match }) {
 
   return (
     <article
-      className={isCompleted ? "surface match-card match-card-completed" : "surface match-card"}
+      className="surface match-card"
+      data-result={isCompleted ? matchOutcome(match) : undefined}
     >
       <Link
         className="match-card-overlay-link"
@@ -49,29 +52,9 @@ export function MatchSummaryCard({ match }: { match: Match }) {
         aria-label={`Xem chi tiết trận vs ${match.opponentName}`}
       />
 
-      <div className="match-card-main-link">
-        <div className="match-card-date">
-          <b className="match-card-score">
-            {match.homeScore ?? 0} : {match.awayScore ?? 0}
-          </b>
-        </div>
-        <div className="match-card-content">
-          <div className="match-card-titleline">
-            <strong className="match-card-title">vs {match.opponentName}</strong>
-            <Tag className={`match-card-status ${paymentStatus.className}`}>
-              {paymentStatus.label}
-            </Tag>
-          </div>
-          <p className="match-card-meta">
-            <span>
-              <ClockCircleOutlined /> {match.time} · {formatDisplayDate(match.date)}
-            </span>
-            <span>
-              <EnvironmentOutlined /> {match.pitch}
-            </span>
-          </p>
-        </div>
-      </div>
+      <MatchCardInfo match={match}>
+        <Tag className={`match-card-status ${paymentStatus.className}`}>{paymentStatus.label}</Tag>
+      </MatchCardInfo>
 
       <div className="match-card-right">
         {isCompleted ? (
@@ -97,5 +80,37 @@ export function MatchSummaryCard({ match }: { match: Match }) {
         ) : null}
       </div>
     </article>
+  );
+}
+
+export function MatchCardInfo({
+  match,
+  children,
+}: {
+  match: Pick<Match, "opponentName" | "homeScore" | "awayScore" | "time" | "date" | "pitch">;
+  children: ReactNode;
+}) {
+  return (
+    <div className="match-card-main-link">
+      <div className="match-card-date">
+        <b className="match-card-score">
+          {match.homeScore ?? 0} <i>–</i> {match.awayScore ?? 0}
+        </b>
+      </div>
+      <div className="match-card-content">
+        <div className="match-card-titleline">
+          <strong className="match-card-title">vs {match.opponentName}</strong>
+          {children}
+        </div>
+        <p className="match-card-meta">
+          <span>
+            <ClockCircleOutlined /> {match.time} · {formatDisplayDate(match.date)}
+          </span>
+          <span>
+            <EnvironmentOutlined /> {match.pitch}
+          </span>
+        </p>
+      </div>
+    </div>
   );
 }

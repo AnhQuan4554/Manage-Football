@@ -7,6 +7,8 @@ import { RoleBadge } from "@/components/common/RoleBadge";
 import { DeleteMemberButton } from "@/features/members/components/DeleteMemberButton";
 import { getMemberById } from "@/features/members/services/memberService";
 
+import { formatVnd } from "@/lib/utils/format";
+
 function formatJoinedAt(value: string) {
   return new Intl.DateTimeFormat("vi-VN", {
     weekday: "long",
@@ -50,6 +52,19 @@ export default async function MemberDetailPage({
         </section>
 
         <section className="surface member-info-card">
+          <div className="member-info-row">
+            <span className="member-info-icon">
+              <TeamOutlined />
+            </span>
+            <span>
+              <span className="text-kicker">Loại thành viên</span>
+              <strong>
+                {member.memberType === "student"
+                  ? `Sinh viên · ${formatVnd(member.fixedMatchFee ?? 0)}/trận`
+                  : "Thành viên thường · Chia đều theo trận"}
+              </strong>
+            </span>
+          </div>
           <div className="member-info-row">
             <span className="member-info-icon">
               <NumberOutlined />

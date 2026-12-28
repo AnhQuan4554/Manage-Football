@@ -9,6 +9,20 @@ export type Opponent = {
   createdAt: string;
   updatedAt: string;
   matchCount: number;
+  playedCount: number;
+  upcomingCount: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  latestResult: {
+    matchId: string;
+    playedAt: string;
+    homeScore: number;
+    awayScore: number;
+    outcome: "win" | "draw" | "loss";
+  } | null;
 };
 
 export type CreateOpponentInput = {

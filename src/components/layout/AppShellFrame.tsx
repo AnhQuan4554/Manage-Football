@@ -3,10 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Drawer, Space } from "antd";
+import { Drawer, Dropdown, Space } from "antd";
 import { MenuOutlined, RightOutlined } from "@ant-design/icons";
 import { useState, type ReactNode } from "react";
-import { bottomTabs, moreLinks } from "@/lib/constants/navigation";
+import { bottomTabs, moreLinks, statisticsLinks } from "@/lib/constants/navigation";
 import type { Team } from "@/features/team-profile/types";
 import { TeamSwitcher } from "@/components/layout/TeamSwitcher";
 
@@ -22,7 +22,7 @@ export function AppShellFrame({
   account,
   children,
 }: {
-  team: Team;
+  team: Team | null;
   teams: Team[];
   account: Account | null;
   children: ReactNode;
@@ -30,7 +30,7 @@ export function AppShellFrame({
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const primaryTabs = bottomTabs.slice(0, 4);
-  const extraLinks = [bottomTabs[4], ...moreLinks].filter(Boolean);
+  const extraLinks = [...bottomTabs.slice(4), ...moreLinks];
   const desktopLinks: NavItem[] = [...primaryTabs, ...extraLinks];
 
   return (
@@ -39,16 +39,16 @@ export function AppShellFrame({
       <aside className="sidebar">
         <div className="brand-row">
           <Image
-            src={team.logoUrl || "/logo-transparent.png"}
-            alt="Pinkstorm FC"
+            src={team?.logoUrl || "/logo-transparent.png"}
+            alt={team?.name || "Pinkstorm FC Manage"}
             width={56}
             height={56}
             className="brand-logo"
           />
           <div>
-            <strong>{team.name}</strong>
+            <strong>{team?.name || "Chưa có dữ liệu đội"}</strong>
             <div className="muted" style={{ fontSize: 12 }}>
-              {team.area}
+              {team?.area}
             </div>
           </div>
         </div>
@@ -68,8 +68,8 @@ export function AppShellFrame({
       <div className="shell-content">
         <header className="mobile-topbar">
           <Image
-            src={team.logoUrl || "/logo-transparent.png"}
-            alt="Pinkstorm FC"
+            src={team?.logoUrl || "/logo-transparent.png"}
+            alt={team?.name || "Pinkstorm FC Manage"}
             width={36}
             height={36}
             className="brand-logo"
@@ -129,6 +129,39 @@ function ShellLink({
   compact?: boolean;
 }) {
   const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+  if (item.href === "/statistics") {
+    return (
+      <Dropdown
+        trigger={compact ? ["click"] : ["hover", "click"]}
+        placement={compact ? "topRight" : "bottomLeft"}
+        menu={{
+          selectable: true,
+          selectedKeys: [pathname],
+          items: statisticsLinks.map(({ href, label, icon: Icon }) => ({
+            key: href,
+            icon: <Icon />,
+            label: (
+              <Link href={href} prefetch={false}>
+                {label}
+              </Link>
+            ),
+          })),
+        }}
+        overlayClassName="statistics-menu"
+      >
+        <button
+          type="button"
+          aria-haspopup="menu"
+          className={`nav-link statistics-trigger${active ? " active" : ""}`}
+        >
+          <item.icon />
+          <span>{item.label}</span>
+          {!compact && <RightOutlined className="statistics-chevron" />}
+        </button>
+      </Dropdown>
+    );
+  }
 
   return (
     <Link className={active ? "nav-link active" : "nav-link"} href={item.href} prefetch={false}>

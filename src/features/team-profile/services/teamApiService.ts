@@ -4,7 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 import { withSupabaseTimeout } from "@/lib/supabase/timeout";
 import type { Team } from "@/features/team-profile/types";
 import type { TeamRole } from "@/features/members/types";
-import { mockTeam } from "@/lib/constants/mockData";
 
 type DbTeam = {
   id: string;
@@ -156,8 +155,15 @@ export async function createTeam(input: CreateTeamInput) {
 
 export async function getCurrentTeam() {
   const teamsResponse = await listTeams();
-  if (!teamsResponse.success || !teamsResponse.data?.length) {
-    return ok(mockTeam);
+  if (!teamsResponse.success) {
+    return fail(
+      teamsResponse.error ?? "Không thể tải danh sách đội",
+      teamsResponse.message ?? "Không thể tải danh sách đội",
+    );
+  }
+
+  if (!teamsResponse.data?.length) {
+    return fail("Không tìm thấy đội bóng", "Chưa có dữ liệu đội bóng");
   }
 
   const cookieStore = await cookies();
