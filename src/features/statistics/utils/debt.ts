@@ -1,10 +1,10 @@
-import type { Expense } from "@/features/expenses/types";
 import type { MatchSplit } from "@/features/matches/paymentTypes";
 import type { TeamMember } from "@/features/members/types";
 import type { FinanceMatch } from "@/features/statistics/services/finance";
 
-export type DebtSource = Pick<Expense, "id" | "teamId" | "date" | "title" | "items"> & {
-  kind: "match" | "expense";
+export type DebtSource = Pick<FinanceMatch, "id" | "teamId" | "date"> & {
+  title: string;
+  items: MatchSplit["items"];
 };
 export type DebtItem = Omit<DebtSource, "items"> & {
   itemId: string;
@@ -26,9 +26,8 @@ export type DebtRow = {
 export function debtSources(
   splits: MatchSplit[],
   matches: Map<string, FinanceMatch>,
-  expenses: Expense[],
 ): DebtSource[] {
-  const sources: DebtSource[] = expenses.map((expense) => ({ ...expense, kind: "expense" }));
+  const sources: DebtSource[] = [];
   for (const split of splits) {
     const match = matches.get(split.matchId);
     if (match)
@@ -37,7 +36,6 @@ export function debtSources(
         teamId: match.teamId,
         date: match.date,
         title: "vs " + match.opponentName,
-        kind: "match",
         items: split.items,
       });
   }
@@ -71,7 +69,6 @@ export function buildDebtReport(month: string, sources: DebtSource[], members: T
       row.matches.push({
         id: source.id,
         teamId: source.teamId,
-        kind: source.kind,
         title: source.title,
         date: source.date,
         itemId: item.id,
@@ -108,20 +105,14 @@ export function monthLabel(key: string) {
 }
 
 export function groupDebt(items: DebtItem[]) {
-  const months = new Map<
-    string,
-    { month: string; match: number; expense: number; total: number; items: DebtItem[] }
-  >();
+  const months = new Map<string, { month: string; total: number; items: DebtItem[] }>();
   for (const item of items.filter(isPayable)) {
     const month = item.date.slice(0, 7);
     const row = months.get(month) ?? {
       month,
-      match: 0,
-      expense: 0,
       total: 0,
       items: [] as DebtItem[],
     };
-    row[item.kind] += item.missingAmount;
     row.total += item.missingAmount;
     row.items.push(item);
     months.set(month, row);
@@ -132,8 +123,7 @@ export function groupDebt(items: DebtItem[]) {
 export function paymentGroups(items: DebtItem[]) {
   const groups = new Map<string, DebtItem[]>();
   for (const item of items.filter(isPayable)) {
-    const route = item.kind === "match" ? "matches" : "expenses";
-    const endpoint = `/api/teams/${item.teamId}/${route}/${item.id}/collection-items`;
+    const endpoint = `/api/teams/${item.teamId}/matches/${item.id}/collection-items`;
     groups.set(endpoint, [...(groups.get(endpoint) ?? []), item]);
   }
   return groups;

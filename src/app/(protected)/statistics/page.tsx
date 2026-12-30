@@ -8,7 +8,7 @@ import { getMembers } from "@/features/members/services/memberService";
 
 export default async function StatisticsPage() {
   const [result, members, recent] = await Promise.all([
-    getFinance(),
+    getFinance("matches"),
     getMembers(),
     getRecentGoals(3),
   ]);
@@ -25,7 +25,7 @@ export default async function StatisticsPage() {
     <div className="page-stack">
       <PageHeader
         title="Thống kê"
-        subtitle="Theo dõi tiền sân, các khoản khác và công nợ từng người."
+        subtitle="Theo dõi tiền trận đấu và công nợ từng người."
       />
       <StatisticsTabs current="finance" />
       {data ? (
@@ -35,7 +35,6 @@ export default async function StatisticsPage() {
           members={members.data ?? []}
           matchSplits={data.matchSplits}
           matches={data.matches}
-          expenses={data.expenses}
           recent={recent}
         />
       ) : (

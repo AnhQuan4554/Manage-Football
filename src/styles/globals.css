@@ -4544,9 +4544,6 @@ strong {
     padding: 10px 8px;
   }
 }
-.debt-category {
-  display: none;
-}
 .debt-total,
 .expense-preview > div {
   flex-wrap: wrap;
@@ -4857,9 +4854,6 @@ strong {
     padding: 0;
     border: none;
   }
-  .personal-debt-table td:first-of-type {
-    text-align: left;
-  }
   .personal-debt-table td:last-child {
     grid-column: 2;
     grid-row: 1;
@@ -4867,11 +4861,6 @@ strong {
   .personal-debt-table tbody td {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  .personal-debt-table .debt-category {
-    display: block;
-    color: var(--muted);
-    font-size: 12px;
   }
   .personal-stats .ant-btn {
     min-height: 40px;

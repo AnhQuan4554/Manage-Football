@@ -64,7 +64,7 @@ export function PersonalStatistics({
             m.players.some((p) => p.id === row.memberId && p.goals === null),
           ) && <small className="muted">Ô trống là trận chưa cập nhật đủ ghi bàn.</small>}
           <div className="debt-total">
-            <span>Tổng còn thiếu</span>
+            <span>Tiền trận còn thiếu</span>
             <strong>{formatVnd(row.missingAmount)}</strong>
           </div>
           {months.length > 0 && (
@@ -73,8 +73,6 @@ export function PersonalStatistics({
                 <thead>
                   <tr>
                     <th>Tháng</th>
-                    <th>Tiền bóng</th>
-                    <th>Khoản khác</th>
                     <th>Còn thiếu</th>
                   </tr>
                 </thead>
@@ -82,14 +80,6 @@ export function PersonalStatistics({
                   {months.map((m) => (
                     <tr key={m.month}>
                       <th scope="row">{monthLabel(m.month)}</th>
-                      <td>
-                        <span className="debt-category">Tiền bóng</span>
-                        {formatVnd(m.match)}
-                      </td>
-                      <td>
-                        <span className="debt-category">Khoản khác</span>
-                        {formatVnd(m.expense)}
-                      </td>
                       <td>
                         <strong>{formatVnd(m.total)}</strong>
                       </td>

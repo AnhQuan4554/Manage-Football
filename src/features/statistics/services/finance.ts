@@ -33,7 +33,7 @@ type Row = {
 };
 
 // Read the ledger in pages. Never show a partial total if a page fails.
-export async function getFinance(scope: "all" | "expenses" = "all", expenseId?: string) {
+export async function getFinance(scope: "matches" | "expenses", expenseId?: string) {
   const team = (await getCurrentTeam()).data;
   if (!team) return fail("NO_TEAM", "Không tìm thấy đội bóng.");
   const db = await createClient();
@@ -49,7 +49,7 @@ export async function getFinance(scope: "all" | "expenses" = "all", expenseId?: 
       )
       .eq("team_id", team.id)
       .in("status", ["open", "closed"])
-      .in("type", scope === "all" ? ["match", "party", "other"] : ["party", "other"])
+      .in("type", scope === "matches" ? ["match"] : ["party", "other"])
       .order("id")
       .range(start, start + size - 1);
     if (expenseId) query = query.eq("id", expenseId);

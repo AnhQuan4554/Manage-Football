@@ -14,7 +14,6 @@ import {
 } from "@/features/matches/utils/paymentSummary";
 import type { MatchSplit } from "@/features/matches/paymentTypes";
 import type { FinanceMatch as Match } from "@/features/statistics/services/finance";
-import type { Expense } from "@/features/expenses/types";
 import type { RecentMatch } from "@/features/statistics/utils/recentGoals";
 import { PersonalStatistics } from "@/features/statistics/components/PersonalStatistics";
 import {
@@ -44,7 +43,6 @@ export function StatisticsOverview({
   members,
   matchSplits = [],
   matches = [],
-  expenses = [],
   recent = [],
 }: {
   split?: MatchSplit;
@@ -52,7 +50,6 @@ export function StatisticsOverview({
   members: TeamMember[];
   matchSplits?: MatchSplit[];
   matches?: Match[];
-  expenses?: Expense[];
   recent?: RecentMatch[] | null;
 }) {
   const router = useRouter();
@@ -78,10 +75,7 @@ export function StatisticsOverview({
     }))
     .sort((a, b) => Number(a.summary.isComplete) - Number(b.summary.isComplete));
   const unpaidMatchSummaries = splitSummaries.filter((item) => !item.summary.isComplete);
-  const sources = useMemo(
-    () => debtSources(matchSplits, matchById, expenses),
-    [matchSplits, matchById, expenses],
-  );
+  const sources = useMemo(() => debtSources(matchSplits, matchById), [matchSplits, matchById]);
   const debtMonthOptions = [
     ...new Set([currentMonthKey, ...sources.map((source) => source.date.slice(0, 7))]),
   ]
@@ -169,7 +163,7 @@ export function StatisticsOverview({
     <div className="page-stack statistics-page">
       <section className="surface-card member-debt-card">
         <div className="section-header member-debt-head">
-          <h2>Công nợ</h2>
+          <h2>Công nợ trận đấu</h2>
           <label className="member-debt-month-picker">
             <select
               aria-label="Tháng thống kê công nợ"
@@ -285,11 +279,7 @@ export function StatisticsOverview({
                       return (
                         <div key={item.itemId} className="member-debt-detail">
                           <Link
-                            href={
-                              item.kind === "expense"
-                                ? `/statistics/expenses/${item.id}`
-                                : `/matches/${item.id}/payments`
-                            }
+                            href={`/matches/${item.id}/payments`}
                             className="member-debt-detail-match"
                           >
                             <strong>{item.title}</strong>
@@ -362,7 +352,7 @@ export function StatisticsOverview({
         <Modal
           centered
           className="debt-dialog"
-          title="Xác nhận đóng đủ"
+          title="Xác nhận đóng đủ tiền trận"
           open={Boolean(paymentConfirmation)}
           onCancel={() => {
             if (!paymentSubmittingKey) setPaymentConfirmation(null);

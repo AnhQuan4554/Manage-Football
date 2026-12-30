@@ -241,7 +241,7 @@ test("statistics viewer keeps the debt report but cannot confirm single/bulk pay
   assert.match(admin, /member-debt-pay-one/);
   assert.match(admin, /member-debt-pay-all/);
 });
-test("individual statistics show absence, pending goals, zero and all debt without public payment access", () => {
+test("individual statistics show absence, pending goals, zero and match debt without public payment access", () => {
   const { PersonalStatistics } = uiLoad(
     "src/features/statistics/components/PersonalStatistics.tsx",
   );
@@ -251,8 +251,8 @@ test("individual statistics show absence, pending goals, zero and all debt witho
       name: member.fullName,
       missingAmount: 300000,
       matches: [
-        { kind: "match", date: "2026-11-02", status: "unpaid", missingAmount: 100000 },
-        { kind: "expense", date: "2026-12-03", status: "partial", missingAmount: 200000 },
+        { date: "2026-11-02", status: "unpaid", missingAmount: 100000 },
+        { date: "2026-12-03", status: "partial", missingAmount: 200000 },
       ],
     },
     recent: [
@@ -270,6 +270,7 @@ test("individual statistics show absence, pending goals, zero and all debt witho
   assert.match(viewer, /Tháng 11\/2026/);
   assert.match(viewer, /Tháng 12\/2026/);
   assert.match(viewer, /300\.000/);
+  assert.doesNotMatch(viewer, /Khoản khác/);
   assert.match(render(true, PersonalStatistics, props), /Đóng đủ tất cả/);
 });
 test("match cards expose edit links only to admin while preserving public details", () => {

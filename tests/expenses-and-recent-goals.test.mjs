@@ -185,6 +185,89 @@ test("foreign or inactive members are rejected before any draft is created", asy
   assert.equal(tables.collections.length, 0);
 });
 
+test("match debt and bulk payment exclude separate expenses for the same member and month", async () => {
+  const item = { membershipId: "m", chargeable: true, status: "unpaid", amountPaid: 0 };
+  const base = { team_id: "home", status: "open", match_id: null, due_date: "2026-12-22" };
+  const rows = [
+    {
+      ...base,
+      id: "a",
+      type: "match",
+      match_id: "game",
+      matches: {
+        team_id: "home",
+        status: "completed",
+        opponent_name: "A",
+        match_date_time: "2026-12-22T12:00:00Z",
+      },
+      collection_items: [{ ...item, id: "1", amountDue: 277000 }],
+    },
+    ...["party", "other"].map((type) => ({
+      ...base,
+      id: type,
+      type,
+      collection_items: [{ ...item, id: type, amountDue: 331000 }],
+    })),
+  ];
+  const { getFinance } = load("features/statistics/services/finance", {
+    "@/features/team-profile/services/teamService": {
+      getCurrentTeam: async () => ({ data: { id: "home" } }),
+    },
+    "@/features/matches/services/matchApiService": { normalizeCollectionItem: (i) => i },
+    "@/lib/supabase/server": {
+      createClient: async () => ({
+        from() {
+          let data = rows;
+          return {
+            select() {
+              return this;
+            },
+            eq(k, v) {
+              data = data.filter((r) => r[k] === v);
+              return this;
+            },
+            in(k, vs) {
+              data = data.filter((r) => vs.includes(r[k]));
+              return this;
+            },
+            order() {
+              return this;
+            },
+            range() {
+              return this;
+            },
+            get data() {
+              return data;
+            },
+          };
+        },
+      }),
+    },
+  });
+  const { matches, matchSplits, expenses } = (await getFinance("matches")).data;
+  assert.deepEqual(expenses, []);
+  const sources = debtSources(matchSplits, new Map(matches.map((m) => [m.id, m])));
+  for (const month of ["2026-12", "all"]) {
+    const report = buildDebtReport(month, sources, []);
+    assert.equal(report.totalDue, 277000);
+    assert.equal(report.totalMissing, 277000);
+    assert.deepEqual(
+      [...paymentGroups(report.byMember.get("m").matches).keys()],
+      ["/api/teams/home/matches/game/collection-items"],
+    );
+  }
+  const separate = (await getFinance("expenses")).data;
+  assert.deepEqual(separate.matchSplits, []);
+  assert.deepEqual(
+    separate.expenses.map((e) => e.id),
+    ["party", "other"],
+  );
+  assert.deepEqual(
+    (await getFinance("expenses", "party")).data.expenses.map((e) => e.id),
+    ["party"],
+  );
+});
+
 test("all-time debts group by year and month, exclude waived and paid rows, and keep identical names separate", () => {
   const item = {
     membershipId: "m",
@@ -204,27 +287,26 @@ test("all-time debts group by year and month, exclude waived and paid rows, and 
         { ...item, id: "3", chargeable: false },
       ],
     },
-  ];
-  const expenses = [
     {
-      id: "b",
-      teamId: "home",
-      date: "2026-12-01",
-      title: "Tất niên",
+      matchId: "b",
       items: [
         { ...item, id: "4", amountDue: 250000, amountPaid: 50000, status: "partial" },
         { ...item, id: "5", membershipId: null, guestId: "g" },
       ],
     },
     {
-      id: "c",
-      teamId: "home",
-      date: "2025-12-01",
-      title: "Nước",
+      matchId: "c",
       items: [{ ...item, id: "6", status: "paid", amountPaid: 100000 }],
     },
   ];
-  const sources = debtSources(splits, new Map([["a", match]]), expenses);
+  const sources = debtSources(
+    splits,
+    new Map([
+      ["a", match],
+      ["b", { ...match, id: "b", date: "2026-12-01" }],
+      ["c", { ...match, id: "c", date: "2025-12-01" }],
+    ]),
+  );
   const report = buildDebtReport("all", sources, []);
   assert.equal(report.totalDue, 550000);
   assert.equal(report.totalPaid, 150000);
@@ -233,15 +315,15 @@ test("all-time debts group by year and month, exclude waived and paid rows, and 
   const member = report.byMember.get("m");
   assert.equal(member.missingAmount, 300000);
   assert.deepEqual(
-    groupDebt(member.matches).map((g) => [g.month, g.total, g.expense, g.match]),
+    groupDebt(member.matches).map((g) => [g.month, g.total]),
     [
-      ["2026-11", 100000, 0, 100000],
-      ["2026-12", 200000, 200000, 0],
+      ["2026-11", 100000],
+      ["2026-12", 200000],
     ],
   );
   assert.deepEqual([...paymentGroups(member.matches).keys()].sort(), [
-    "/api/teams/home/expenses/b/collection-items",
     "/api/teams/home/matches/a/collection-items",
+    "/api/teams/home/matches/b/collection-items",
   ]);
   assert.equal(buildDebtReport("2026-11", sources, []).totalMissing, 100000);
   assert.equal(buildDebtReport("2025-12", sources, []).totalMissing, 0);
