@@ -17,6 +17,21 @@ export function isAppPath(path: string) {
   return appPaths.some((base) => path === base || path.startsWith(`${base}/`));
 }
 
+const publicViewPaths = new Set([
+  "/dashboard",
+  "/statistics",
+  "/statistics/expenses",
+  "/statistics/matches",
+  "/statistics/opponents",
+]);
+
+export function isPublicViewPath(path: string) {
+  return (
+    publicViewPaths.has(path) ||
+    /^\/statistics\/expenses\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(path)
+  );
+}
+
 // Only return to application pages. Reject protocol-relative URLs, backslashes,
 // control characters and auth/API paths to prevent open redirects and loops.
 export function safeNextPath(value: unknown) {
@@ -34,11 +49,15 @@ export function safeNextPath(value: unknown) {
   }
 }
 
-// Leave admin-only form routes when continuing as a viewer or signing out.
+// Keep viewers within Home and Statistics when leaving an admin page.
 export function publicViewPath(value: unknown) {
   const url = new URL(safeNextPath(value), "https://pinkstorm.invalid");
-  url.pathname = url.pathname.replace(/\/(new|edit)\/?$/, "");
-  return url.pathname + url.search;
+  const path = url.pathname.replace(/\/$/, "");
+  if (isPublicViewPath(path)) return path + url.search;
+  if (path === "/statistics/expenses/new") return "/statistics/expenses";
+  if (path === "/opponents") return "/statistics/opponents" + url.search;
+  if (path === "/funds" || path === "/funds/expenses") return "/statistics";
+  return "/dashboard";
 }
 
 export function hasAuthCookie(cookies: { name: string }[]) {

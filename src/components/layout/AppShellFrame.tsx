@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Drawer, Dropdown, Space } from "antd";
-import { MenuOutlined, RightOutlined } from "@ant-design/icons";
+import { MenuOutlined, RightOutlined, UserOutlined } from "@ant-design/icons";
 import { useState, type ReactNode } from "react";
 import { bottomTabs, moreLinks, statisticsLinks } from "@/lib/constants/navigation";
 import type { Team } from "@/features/team-profile/types";
@@ -12,7 +12,9 @@ import { TeamSwitcher } from "@/components/layout/TeamSwitcher";
 
 import { AuthSessionSync } from "@/features/auth/components/AuthSessionSync";
 import { AccountMenu } from "@/features/auth/components/AccountMenu";
+import { useCanManage } from "@/features/auth/components/Permissions";
 import type { Account } from "@/features/auth/types";
+import { isPublicViewPath } from "@/features/auth/utils";
 
 type NavItem = (typeof bottomTabs)[number] | (typeof moreLinks)[number];
 
@@ -28,10 +30,14 @@ export function AppShellFrame({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const canManage = useCanManage();
   const [moreOpen, setMoreOpen] = useState(false);
-  const primaryTabs = bottomTabs.slice(0, 4);
-  const extraLinks = [...bottomTabs.slice(4), ...moreLinks];
+  const primaryTabs = canManage
+    ? bottomTabs
+    : bottomTabs.filter(({ href }) => isPublicViewPath(href));
+  const extraLinks = canManage ? moreLinks : [];
   const desktopLinks: NavItem[] = [...primaryTabs, ...extraLinks];
+  const drawerTitle = canManage ? "Thêm" : "Tài khoản";
 
   return (
     <div className="app-shell">
@@ -61,7 +67,7 @@ export function AppShellFrame({
         </nav>
         <div className="sidebar-footer">
           <AccountMenu account={account} />
-          <TeamSwitcher team={team} teams={teams} />
+          {canManage && <TeamSwitcher team={team} teams={teams} />}
         </div>
       </aside>
 
@@ -74,7 +80,11 @@ export function AppShellFrame({
             height={36}
             className="brand-logo"
           />
-          <TeamSwitcher team={team} teams={teams} compact />
+          {canManage ? (
+            <TeamSwitcher team={team} teams={teams} compact />
+          ) : (
+            <strong className="team-switcher-name">{team?.name || "Chưa có dữ liệu đội"}</strong>
+          )}
         </header>
         <main className="main">{children}</main>
         <nav className="bottom-nav">
@@ -82,14 +92,14 @@ export function AppShellFrame({
             <ShellLink key={item.href} item={item} pathname={pathname} compact />
           ))}
           <button className="button-reset" type="button" onClick={() => setMoreOpen(true)}>
-            <MenuOutlined />
-            <span>Thêm</span>
+            {canManage ? <MenuOutlined /> : <UserOutlined />}
+            <span>{drawerTitle}</span>
           </button>
         </nav>
       </div>
 
       <Drawer
-        title="Thêm"
+        title={drawerTitle}
         placement="bottom"
         open={moreOpen}
         onClose={() => setMoreOpen(false)}

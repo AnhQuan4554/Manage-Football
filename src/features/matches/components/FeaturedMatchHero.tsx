@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button, Tag } from "antd";
 import { ClockCircleOutlined, EnvironmentOutlined, FireOutlined } from "@ant-design/icons";
+import { AdminOnly } from "@/features/auth/components/Permissions";
 import type { Match } from "@/features/matches/types";
 import {
   APP_TIME_ZONE,
@@ -116,18 +117,20 @@ export function FeaturedMatchHero({ match }: { match: Match }) {
         </div>
       </div>
 
-      <div className="featured-match-actions">
-        <Link href={`/matches/${match.id}`}>
-          <Button size="large" block>
-            Chi tiết trận
-          </Button>
-        </Link>
-        <Link href={`/lineup/${match.id}`}>
-          <Button size="large" block>
-            Xem đội hình
-          </Button>
-        </Link>
-      </div>
+      <AdminOnly>
+        <div className="featured-match-actions">
+          <Link href={`/matches/${match.id}`}>
+            <Button size="large" block>
+              Chi tiết trận
+            </Button>
+          </Link>
+          <Link href={`/lineup/${match.id}`}>
+            <Button size="large" block>
+              Xem đội hình
+            </Button>
+          </Link>
+        </div>
+      </AdminOnly>
     </section>
   );
 }

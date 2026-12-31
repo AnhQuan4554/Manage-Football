@@ -46,11 +46,13 @@ export function MatchSummaryCard({ match }: { match: Match }) {
       className="surface match-card"
       data-result={isCompleted ? matchOutcome(match) : undefined}
     >
-      <Link
-        className="match-card-overlay-link"
-        href={detailHref}
-        aria-label={`Xem chi tiết trận vs ${match.opponentName}`}
-      />
+      <AdminOnly>
+        <Link
+          className="match-card-overlay-link"
+          href={detailHref}
+          aria-label={`Xem chi tiết trận vs ${match.opponentName}`}
+        />
+      </AdminOnly>
 
       <MatchCardInfo match={match}>
         <Tag className={`match-card-status ${paymentStatus.className}`}>{paymentStatus.label}</Tag>

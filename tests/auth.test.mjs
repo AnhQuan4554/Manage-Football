@@ -49,7 +49,7 @@ test("return paths preserve deep links and reject open redirects and auth loops"
   }
 });
 
-function middleware(authResult, { refresh = false, throws = false } = {}) {
+function middleware(authResult, { refresh = false, throws = false, profile = null } = {}) {
   let calls = 0;
   const module = loadTs("src/lib/supabase/middleware.ts", {
     "@/features/auth/utils": utils,
@@ -70,6 +70,11 @@ function middleware(authResult, { refresh = false, throws = false } = {}) {
             return authResult;
           },
         },
+        from: () => ({
+          select: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: profile, error: null }) }),
+          }),
+        }),
       }),
     },
   });
@@ -81,21 +86,61 @@ const guest = { data: { user: null }, error: null };
 
 test("first visit reads a public deep link without login, cookies or an Auth call", async () => {
   const m = middleware(guest);
-  const result = await m.update(request("/matches/abc?tab=payments"));
+  const result = await m.update(request("/statistics/opponents?q=test"));
   assert.equal(result.headers.get("location"), null);
   assert.equal(m.calls(), 0);
 });
 
-test("public middleware leaves authorization to page and API guards", async () => {
+test("guest viewing is limited to Home and read-only Statistics pages", async () => {
   const m = middleware(guest);
-  for (const path of ["/", "/dashboard", "/members/new", "/funds", "/statistics", "/opponents"]) {
+  for (const path of [
+    "/",
+    "/dashboard",
+    "/statistics",
+    "/statistics/matches",
+    "/statistics/opponents",
+    "/statistics/expenses",
+    "/statistics/expenses/b91abb2a-1739-4af0-bd93-9ca416d84390",
+  ]) {
     const result = await m.update(request(path, "pinkstorm_guest=1"));
     assert.equal(result.headers.get("location"), null);
   }
+  for (const path of [
+    "/matches",
+    "/matches/123/payments",
+    "/members",
+    "/team",
+    "/lineup/123",
+    "/media",
+    "/settings",
+    "/m%61tches",
+  ]) {
+    const result = await m.update(request(path, "pinkstorm_guest=1"));
+    assert.equal(result.headers.get("location"), "https://app.test/dashboard", path);
+  }
+  assert.equal(
+    (await m.update(request("/statistics/expenses/new"))).headers.get("location"),
+    "https://app.test/statistics/expenses",
+  );
   for (const path of ["/api/teams", "/login", "/register", "/api/auth/callback?code=abc"]) {
     assert.equal((await m.update(request(path))).headers.get("location"), null);
   }
   assert.equal(m.calls(), 0);
+});
+
+test("only an active Admin profile opens admin pages", async () => {
+  const auth = { data: { user: { id: "user", user_metadata: { role: "admin" } } }, error: null };
+  const cookie = "sb-auth-test-auth-token=old";
+  for (const [role, status, expected] of [
+    ["member", "active", 307],
+    ["admin", "blocked", 307],
+    ["admin", "active", 200],
+  ]) {
+    const m = middleware(auth, { profile: { role, status } });
+    assert.equal((await m.update(request("/members", cookie))).status, expected);
+    assert.equal((await m.update(request("/statistics/expenses/new", cookie))).status, expected);
+    assert.equal((await m.update(request("/statistics/matches", cookie))).status, 200);
+  }
 });
 
 test("valid sessions enter directly and forward refreshed cookies to server and browser", async () => {
@@ -110,14 +155,21 @@ test("valid sessions enter directly and forward refreshed cookies to server and 
 test("invalid sessions and Auth outages still allow public viewing", async () => {
   const m = middleware(guest, { refresh: true });
   const result = await m.update(request("/settings", "sb-auth-test-auth-token=forged"));
-  assert.equal(result.headers.get("location"), null);
+  assert.equal(result.headers.get("location"), "https://app.test/dashboard");
   assert.match(result.headers.get("set-cookie"), /refreshed/);
+  assert.equal(result.headers.get("cache-control"), "private, no-store");
   const unavailable = middleware(guest, { throws: true });
   assert.equal(
     (
-      await unavailable.update(request("/funds", "sb-auth-test-auth-token=old; pinkstorm_guest=1"))
+      await unavailable.update(
+        request("/statistics", "sb-auth-test-auth-token=old; pinkstorm_guest=1"),
+      )
     ).headers.get("location"),
     null,
+  );
+  assert.equal(
+    (await unavailable.update(request("/members", "sb-auth-test-auth-token=old"))).status,
+    307,
   );
 });
 
@@ -284,7 +336,7 @@ test("guest preference and login transitions clear the router via safe full navi
       document.cookie,
       /pinkstorm_guest=1; Path=\/; Max-Age=2592000; SameSite=Lax; Secure/,
     );
-    assert.equal(locations.at(-1), "/matches/abc");
+    assert.equal(locations.at(-1), "/dashboard");
     client.enterApp("//evil.test");
     assert.match(document.cookie, /Max-Age=0/);
     assert.equal(locations.at(-1), "/dashboard");
@@ -361,10 +413,15 @@ test("Google provider availability is checked without caching or exposing secret
   }
 });
 
-test("guest continuation and logout leave admin-only forms for public detail/list pages", () => {
-  assert.equal(utils.publicViewPath("/matches/abc/edit?tab=payments"), "/matches/abc?tab=payments");
-  assert.equal(utils.publicViewPath("/members/new"), "/members");
-  assert.equal(utils.publicViewPath("/team/new"), "/team");
+test("guest continuation and logout lead to an allowed app page", () => {
+  assert.equal(utils.publicViewPath("/matches/abc/edit?tab=payments"), "/dashboard");
+  assert.equal(utils.publicViewPath("/members/new"), "/dashboard");
+  assert.equal(utils.publicViewPath("/team/new"), "/dashboard");
   assert.equal(utils.publicViewPath("//evil.test"), "/dashboard");
-  assert.equal(utils.publicViewPath("/opponents?q=test"), "/opponents?q=test");
+  assert.equal(utils.publicViewPath("/opponents?q=test"), "/statistics/opponents?q=test");
+  assert.equal(utils.publicViewPath("/statistics/expenses/new"), "/statistics/expenses");
+  assert.equal(
+    utils.publicViewPath("/statistics/opponents?q=test"),
+    "/statistics/opponents?q=test",
+  );
 });

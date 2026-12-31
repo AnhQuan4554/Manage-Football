@@ -1,4 +1,6 @@
 import { AdminOnly } from "@/features/auth/components/Permissions";
+import { getCurrentAccount } from "@/features/auth/server";
+import { isAdmin } from "@/features/auth/utils";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
@@ -21,13 +23,13 @@ export default async function DashboardPage() {
   const [matchesResponse, membersResponse, paymentsResponse] = await Promise.all([
     getMatches(),
     getActiveMembers(),
-    getMatchPaymentsOverview(),
+    getCurrentAccount().then((account) => (isAdmin(account) ? getMatchPaymentsOverview() : null)),
   ]);
   const matches = matchesResponse.data ?? [];
   const nextMatch = selectNextMatch(matches);
   const featuredMatch = nextMatch;
   const members = membersResponse.data ?? [];
-  const payments = paymentsResponse.data!;
+  const payments = paymentsResponse?.data;
   const currentMonthKey = getVietnamDateKey().slice(0, 7);
   const currentMonthMatches = matches.filter(
     (match) => match.status !== "cancelled" && match.date.startsWith(currentMonthKey),
@@ -45,11 +47,15 @@ export default async function DashboardPage() {
           label="Tháng này"
           value={`${currentMonthMatches.length} trận`}
         />
-        <MiniStat
-          icon={<WalletOutlined />}
-          label="Trận chưa đủ"
-          value={String(payments.incompleteMatchCount ?? 0)}
-        />
+        {payments && (
+          <AdminOnly>
+            <MiniStat
+              icon={<WalletOutlined />}
+              label="Trận chưa đủ"
+              value={String(payments.incompleteMatchCount)}
+            />
+          </AdminOnly>
+        )}
       </section>
 
       <AdminOnly>

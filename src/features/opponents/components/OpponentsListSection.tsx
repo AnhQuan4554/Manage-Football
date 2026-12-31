@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { Button, Empty, Input } from "antd";
 import { ArrowRightOutlined, SearchOutlined, TeamOutlined } from "@ant-design/icons";
+import { AdminLink } from "@/features/auth/components/AdminLink";
+import { AdminOnly } from "@/features/auth/components/Permissions";
 import type { Opponent } from "@/features/opponents/types";
 import { resultLabels } from "@/features/statistics/utils/form";
 
@@ -184,7 +185,11 @@ export function OpponentsListSection({
                       </div>
                     </div>
                     {latest ? (
-                      <Link href={`/matches/${latest.matchId}`} className="opponent-latest">
+                      <AdminLink
+                        href={`/matches/${latest.matchId}`}
+                        fallback="div"
+                        className="opponent-latest"
+                      >
                         <div>
                           <span className="text-kicker">Trận gần nhất</span>
                           <span className="muted">{formatDateTime(latest.playedAt)}</span>
@@ -195,8 +200,10 @@ export function OpponentsListSection({
                             {latest.homeScore}–{latest.awayScore}
                           </strong>
                         </span>
-                        <ArrowRightOutlined />
-                      </Link>
+                        <AdminOnly>
+                          <ArrowRightOutlined />
+                        </AdminOnly>
+                      </AdminLink>
                     ) : (
                       <p className="muted opponent-no-result">Chưa có kết quả đối đầu.</p>
                     )}

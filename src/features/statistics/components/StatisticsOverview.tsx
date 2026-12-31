@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminOnly } from "@/features/auth/components/Permissions";
+import { AdminLink } from "@/features/auth/components/AdminLink";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -278,7 +279,7 @@ export function StatisticsOverview({
 
                       return (
                         <div key={item.itemId} className="member-debt-detail">
-                          <Link
+                          <AdminLink
                             href={`/matches/${item.id}/payments`}
                             className="member-debt-detail-match"
                           >
@@ -290,7 +291,7 @@ export function StatisticsOverview({
                                 <time dateTime={item.paidAt}>{formatPaymentTime(item.paidAt)}</time>
                               </small>
                             )}
-                          </Link>
+                          </AdminLink>
                           <span>
                             <small>Đã đóng</small>
                             <strong>{formatVnd(item.amountPaid)}</strong>
@@ -491,13 +492,13 @@ export function StatisticsOverview({
                 ))}
             </div>
           ) : null}
-          <Link href={`/matches/${match.id}/payments`}>
-            <AdminOnly>
+          <AdminOnly>
+            <Link href={`/matches/${match.id}/payments`}>
               <Button type="primary" block className="statistics-primary-action">
                 Quản lý thu tiền trận này
               </Button>
-            </AdminOnly>
-          </Link>
+            </Link>
+          </AdminOnly>
         </section>
       ) : null}
 
@@ -505,17 +506,20 @@ export function StatisticsOverview({
         <div className="section-header">
           <div>
             <h2>Trận chưa đóng đủ</h2>
-            <p className="muted" style={{ margin: "5px 0 0" }}>
-              Chỉ cần mở từng trận để xem ai đã đóng và ai còn thiếu.
-            </p>
+            <AdminOnly>
+              <p className="muted" style={{ margin: "5px 0 0" }}>
+                Chỉ cần mở từng trận để xem ai đã đóng và ai còn thiếu.
+              </p>
+            </AdminOnly>
           </div>
         </div>
         {unpaidMatchSummaries.length ? (
           <div className="page-stack" style={{ gap: 10 }}>
             {unpaidMatchSummaries.map(({ split: item, match, summary }) => (
-              <Link
+              <AdminLink
                 key={item.matchId}
                 href={`/matches/${item.matchId}/payments`}
+                fallback="div"
                 className="surface statistics-unpaid-row"
               >
                 <span style={{ minWidth: 0 }}>
@@ -529,7 +533,7 @@ export function StatisticsOverview({
                 <Tag color="magenta" style={{ marginInlineEnd: 0 }}>
                   Thiếu {summary.unpaidCount}/{summary.totalCount}
                 </Tag>
-              </Link>
+              </AdminLink>
             ))}
           </div>
         ) : (

@@ -137,6 +137,8 @@ const ui = {
   Modal: ({ open, children }) => (open ? container({ children }) : null),
   App: { useApp: () => ({ message: { success() {}, error() {}, warning() {} } }) },
   Space: container,
+  Drawer: container,
+  Dropdown: container,
   Tag: container,
   Alert: container,
   Progress: () => null,
@@ -152,8 +154,13 @@ function uiLoad(file) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const mocks = {
     antd: ui,
+    "next/image": { __esModule: true, default: () => null },
     "next/link": { __esModule: true, default: ({ href, children }) => h("a", { href }, children) },
-    "next/navigation": { useRouter: () => ({ refresh() {} }) },
+    "next/navigation": {
+      useRouter: () => ({ refresh() {} }),
+      usePathname: () => "/dashboard",
+      useSearchParams: () => new URLSearchParams(),
+    },
     "@ant-design/icons": new Proxy({}, { get: () => () => null }),
     "@/features/auth/client": { authConfigured: () => false },
     "@/lib/supabase/browser": {
@@ -214,6 +221,28 @@ const split = {
 function render(canManage, component, props) {
   return renderToStaticMarkup(h(PermissionsProvider, { canManage }, h(component, props)));
 }
+test("desktop sidebar and mobile navigation expose only Home and Statistics to viewers", () => {
+  const { AppShellFrame } = uiLoad("src/components/layout/AppShellFrame.tsx");
+  const team = { id: "team", name: "Pinkstorm FC", memberCount: 15 };
+  const props = { team, teams: [team], account: null };
+  const viewer = render(false, AppShellFrame, props);
+  const menus = [...viewer.matchAll(/<nav[^>]*>(.*?)<\/nav>/g)];
+  assert.equal(menus.length, 2);
+  for (const [, nav] of menus) {
+    assert.match(nav, /Trang chủ/);
+    assert.match(nav, /Thống kê/);
+    assert.doesNotMatch(nav, /Lịch đá|Thành viên|Đội|Media|Cài đặt/);
+  }
+  assert.match(viewer, /Tài khoản/);
+  assert.match(viewer, /<strong class="team-switcher-name">Pinkstorm FC<\/strong>/);
+  assert.doesNotMatch(viewer, /<button[^>]+class="team-switcher\b/);
+  assert.doesNotMatch(viewer, /href="\/(matches|team|members|lineup|media|settings)/);
+  const admin = render(true, AppShellFrame, props);
+  assert.equal([...admin.matchAll(/<button[^>]+class="team-switcher\b/g)].length, 2);
+  for (const route of ["matches", "team", "members", "lineup", "media", "settings"]) {
+    assert.ok(admin.includes(`href="/${route}"`), route);
+  }
+});
 test("payment viewer sees amounts/status but no payment buttons, undo or checkboxes", () => {
   const props = {
     teamId: "team",
@@ -236,10 +265,14 @@ test("statistics viewer keeps the debt report but cannot confirm single/bulk pay
   assert.match(viewer, /Test Member/);
   assert.match(viewer, /Còn thiếu/);
   assert.match(viewer, /Xem thống kê/);
-  assert.doesNotMatch(viewer, /member-debt-pay-one|member-debt-pay-all|Đóng đủ tất cả/);
+  assert.doesNotMatch(
+    viewer,
+    /member-debt-pay-one|member-debt-pay-all|Đóng đủ tất cả|href="\/matches/,
+  );
   const admin = render(true, StatisticsOverview, props);
   assert.match(admin, /member-debt-pay-one/);
   assert.match(admin, /member-debt-pay-all/);
+  assert.match(admin, /href="\/matches\/match\/payments"/);
 });
 test("individual statistics show absence, pending goals, zero and match debt without public payment access", () => {
   const { PersonalStatistics } = uiLoad(
@@ -273,11 +306,13 @@ test("individual statistics show absence, pending goals, zero and match debt wit
   assert.doesNotMatch(viewer, /Khoản khác/);
   assert.match(render(true, PersonalStatistics, props), /Đóng đủ tất cả/);
 });
-test("match cards expose edit links only to admin while preserving public details", () => {
+test("match cards preserve summaries and link to match pages only for Admin", () => {
   const viewer = render(false, MatchSummaryCard, { match });
-  assert.match(viewer, /href="\/matches\/match"/);
-  assert.doesNotMatch(viewer, /\/edit|Sửa người/);
-  assert.match(render(true, MatchSummaryCard, { match }), /\/matches\/match\/edit/);
+  assert.match(viewer, /Test Opponent/);
+  assert.doesNotMatch(viewer, /href="\/matches|Sửa người/);
+  const admin = render(true, MatchSummaryCard, { match });
+  assert.match(admin, /href="\/matches\/match"/);
+  assert.match(admin, /href="\/matches\/match\/edit"/);
 });
 test("management context defaults to denied outside the app provider", () => {
   const { AdminOnly } = uiLoad("src/features/auth/components/Permissions.tsx");
@@ -313,7 +348,7 @@ for (const account of [
 
 test("match statistics show actual drawn scores with no payment controls, even for admins", () => {
   const { MatchStatistics } = uiLoad("src/features/statistics/components/MatchStatistics.tsx");
-  const html = render(true, MatchStatistics, {
+  const props = {
     today: "2026-12-15",
     matches: [0, 3].map((score) => ({
       ...match,
@@ -323,11 +358,15 @@ test("match statistics show actual drawn scores with no payment controls, even f
       homeScore: score,
       awayScore: score,
     })),
-  });
-  assert.match(html, /3–3/);
-  assert.match(html, /0–0/);
-  assert.match(html, /Hòa/);
-  assert.doesNotMatch(html, /₫|thu đủ|chia tiền|\/edit|<button/);
+  };
+  for (const canManage of [false, true]) {
+    const html = render(canManage, MatchStatistics, props);
+    assert.match(html, /3–3/);
+    assert.match(html, /0–0/);
+    assert.match(html, /Hòa/);
+    assert.doesNotMatch(html, /₫|thu đủ|chia tiền|\/edit|<button/);
+    assert.equal(html.includes('href="/matches/'), canManage);
+  }
 });
 
 test("financial report prefers completion time and falls back to first payment for old rows", () => {

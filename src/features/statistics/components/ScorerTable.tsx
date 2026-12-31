@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AdminLink } from "@/features/auth/components/AdminLink";
 import { scorerRows, type RecentMatch } from "@/features/statistics/utils/recentGoals";
 import { formatDateShort } from "@/lib/utils/format";
 
@@ -19,15 +19,14 @@ export function ScorerTable({ matches }: { matches: RecentMatch[] | null }) {
                 <th scope="col">Cầu thủ</th>
                 {matches.map((match) => (
                   <th key={match.id} scope="col">
-                    <Link
+                    <AdminLink
                       href={`/matches/${match.id}`}
-                      prefetch={false}
                       title={match.opponentName}
                       aria-label={formatDateShort(match.date) + " gặp " + match.opponentName}
                     >
                       {formatDateShort(match.date)}
                       <small>{match.opponentName}</small>
-                    </Link>
+                    </AdminLink>
                   </th>
                 ))}
                 <th scope="col">Tổng</th>

@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { TeamOutlined } from "@ant-design/icons";
+import { AdminLink } from "@/features/auth/components/AdminLink";
 import { MatchCardInfo } from "@/features/matches/components/MatchSummaryCard";
 import {
   matchOutcome,
@@ -48,17 +48,16 @@ export function MatchStatistics({
                 week.matches.map((match) => {
                   const result = matchOutcome(match);
                   return (
-                    <Link
+                    <AdminLink
                       href={`/matches/${match.id}`}
                       key={match.id}
                       data-result={result}
                       title={`${match.opponentName} · ${resultLabels[result]}`}
-                      prefetch={false}
                     >
                       <time dateTime={match.date}>{formatDateShort(match.date)}</time>
                       <strong>{`${match.homeScore}–${match.awayScore}`}</strong>
                       {resultLabels[result]}
-                    </Link>
+                    </AdminLink>
                   );
                 })
               ) : (
@@ -83,10 +82,10 @@ export function MatchStatistics({
             {matches.map((match) => {
               const result = matchOutcome(match);
               return (
-                <Link
+                <AdminLink
                   key={match.id}
                   href={`/matches/${match.id}`}
-                  prefetch={false}
+                  fallback="article"
                   className="surface match-card result-card"
                   data-result={result}
                 >
@@ -96,7 +95,7 @@ export function MatchStatistics({
                   <span className="match-card-count">
                     <TeamOutlined /> {match.participantCount} tham gia
                   </span>
-                </Link>
+                </AdminLink>
               );
             })}
           </div>
